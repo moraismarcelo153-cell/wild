@@ -63,7 +63,7 @@ button:hover{background:#b0d18d}
   <h1>🌲 SOBREVIVÊNCIA</h1>
   <p class="sub">Você acordou sozinho em uma floresta desconhecida. Encontre recursos, cuide das suas necessidades e sobreviva até o próximo amanhecer.</p>
   <button id="play">ENTRAR NA FLORESTA</button>
-  <div class="controls"><div><b>W A S D</b> — movimentar</div><div><b>MOUSE</b> — olhar ao redor</div><div><b>E</b> — coletar recurso próximo</div><div><b>CLIQUE</b> — disparar arma</div><div><b>R</b> — recarregar</div><div><b>ESC</b> — liberar o mouse</div></div>
+  <div class="controls"><div><b>W A S D</b> — movimentar</div><div><b>MOUSE</b> — olhar ao redor</div><div><b>E</b> — coletar recurso próximo</div><div><b>CLIQUE</b> — disparar arma</div><div><b>R</b> — recarregar</div><div><b>F</b> — entrar/sair do carro</div><div><b>BOTÃO DIREITO</b> — mirar</div><div><b>ESPAÇO</b> — pular</div><div><b>CTRL</b> — abaixar</div><div><b>ESC</b> — liberar o mouse</div></div>
   <div id="multiplayer">MULTIPLAYER: estrutura inicial preparada. A conexão entre jogadores será ativada quando adicionarmos o servidor online.</div>
 </div></div>
 <div id="pause"><div class="panel"><h2>JOGO PAUSADO</h2><p class="sub">Clique para voltar à floresta.</p><button id="resume">CONTINUAR</button></div></div>
@@ -150,7 +150,23 @@ for(let i=0;i<38;i++){let a=rand()*Math.PI*2,d=5+rand()*85;rock(Math.cos(a)*d,Ma
 for(let i=0;i<65;i++){let x=(rand()-.5)*170,z=(rand()-.5)*170;if(Math.hypot(x,z)<4)continue;let b=new THREE.Mesh(new THREE.SphereGeometry(.45+rand()*.35,7,5),mats.grass);b.position.set(x,.25,z);b.scale.y=.55;b.castShadow=false;scene.add(b)}
 // céu e sol visual
 const skySun=new THREE.Mesh(new THREE.SphereGeometry(3,16,12),new THREE.MeshBasicMaterial({color:0xffe6a3}));skySun.position.copy(sun.position).normalize().multiplyScalar(120);scene.add(skySun);
-let yaw=0,pitch=0,locked=false,gameActive=false,keys={};const velocity=new THREE.Vector3();let health=100,hunger=100,thirst=100,wood=0,stone=0,food=0,dayTime=8,ammo=12;
+// Veículo dirigível próximo ao ponto inicial
+const car=new THREE.Group();car.position.set(0,0,-13);scene.add(car);
+const carPaint=new THREE.MeshStandardMaterial({color:0x263b2d,metalness:.55,roughness:.34});
+const glass=new THREE.MeshStandardMaterial({color:0x172c32,metalness:.35,roughness:.18});
+const tireMat=new THREE.MeshStandardMaterial({color:0x101211,roughness:1});
+const chassis=new THREE.Mesh(new THREE.BoxGeometry(2.05,.62,4.25),carPaint);chassis.position.y=.78;car.add(chassis);
+const hood=new THREE.Mesh(new THREE.BoxGeometry(1.95,.25,1.25),carPaint);hood.position.set(0,1.13,-1.35);car.add(hood);
+const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.62,.78,1.95),glass);cabin.position.set(0,1.42,.12);car.add(cabin);
+const roof=new THREE.Mesh(new THREE.BoxGeometry(1.72,.14,1.9),carPaint);roof.position.set(0,1.86,.12);car.add(roof);
+const bumper1=new THREE.Mesh(new THREE.BoxGeometry(2.12,.18,.18),tireMat);bumper1.position.set(0,.55,-2.15);car.add(bumper1);
+const wheels=[];
+for(const x of [-1.03,1.03])for(const z of [-1.35,1.35]){
+ const w=new THREE.Mesh(new THREE.CylinderGeometry(.43,.43,.25,12),tireMat);w.rotation.z=Math.PI/2;w.position.set(x,.48,z);car.add(w);wheels.push(w);
+}
+for(const x of [-.68,.68]){const lamp=new THREE.Mesh(new THREE.BoxGeometry(.32,.15,.06),new THREE.MeshBasicMaterial({color:0xffe7a5}));lamp.position.set(x,.95,-2.16);car.add(lamp)}
+car.rotation.y=0;let carSpeed=0;
+let yaw=0,pitch=0,locked=false,gameActive=false,keys={},aiming=false,isDriving=false;let jumpVelocity=0,onGround=true,crouching=false;const velocity=new THREE.Vector3();let health=100,hunger=100,thirst=100,wood=0,stone=0,food=0,dayTime=8,ammo=12;
 
 const toast=document.getElementById('toast');let toastTimer;
 // Áudio procedural da floresta: inicia após o primeiro clique do jogador.
@@ -235,7 +251,7 @@ function makeDeer(x,z){
 for(let i=0;i<6;i++){const ang=rand()*Math.PI*2,dist=18+rand()*65;makeDeer(Math.cos(ang)*dist,Math.sin(ang)*dist)}
 const raycaster=new THREE.Raycaster();
 function shoot(){
- if(!locked||document.getElementById('weaponMenu').style.display==='flex')return;
+ if(!locked||isDriving||document.getElementById('weaponMenu').style.display==='flex')return;
  if(ammo<=0){message('Sem munição! Pressione R para recarregar.');return}
  ammo--;document.getElementById('ammo').textContent=ammo;gunshotSound();
  const activeGun=selectedWeapon==='rifle'?weapon:pistol;
@@ -248,7 +264,9 @@ function shoot(){
  const hit=raycaster.intersectObjects(meshes,false)[0];
  if(hit){const animal=wildlife.find(a=>a.parts.includes(hit.object));if(animal){animal.hp--;message(animal.hp<=0?'Animal abatido.':'Você atingiu o animal!');if(animal.hp<=0){scene.remove(animal.obj);wildlife.splice(wildlife.indexOf(animal),1);food+=2;document.getElementById('food').textContent=food}}}
 }
-document.addEventListener('mousedown',e=>{if(e.button===0&&locked)shoot()});
+document.addEventListener('mousedown',e=>{if(e.button===0&&locked)shoot();if(e.button===2&&locked&&!isDriving){aiming=true;camera.fov=48;camera.updateProjectionMatrix();weapon.position.set(-.12,.035,.10);pistol.position.set(-.12,.035,.10)}});
+document.addEventListener('mouseup',e=>{if(e.button===2){aiming=false;camera.fov=75;camera.updateProjectionMatrix();weapon.position.set(0,0,0);pistol.position.set(0,0,0)}});
+document.addEventListener('contextmenu',e=>e.preventDefault());
 document.getElementById('chooseRifle').onclick=()=>equipWeapon('rifle');
 document.getElementById('choosePistol').onclick=()=>equipWeapon('pistol');
 document.getElementById('closeWeapons').onclick=()=>{document.getElementById('weaponMenu').style.display='none';document.getElementById('pause').style.display='none';if(!locked)lock()};
@@ -262,13 +280,22 @@ renderer.domElement.addEventListener('click',()=>{if(gameActive&&!locked&&docume
 document.getElementById('resume').onclick=lock;
 document.addEventListener('pointerlockchange',()=>{
  locked=document.pointerLockElement===renderer.domElement;
- if(!locked){for(const k in keys)keys[k]=false;}
+ if(!locked){for(const k in keys)keys[k]=false;aiming=false;camera.fov=75;camera.updateProjectionMatrix();}
  const menuOpen=document.getElementById('weaponMenu').style.display==='flex';
  document.getElementById('pause').style.display=(!locked&&!menuOpen&&document.getElementById('start').style.display==='none')?'flex':'none';
 });
 document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.45,Math.min(1.45,pitch));camera.rotation.set(pitch,yaw,0,'YXZ')});
-document.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyP'){e.preventDefault();const menu=document.getElementById('weaponMenu');if(menu.style.display==='flex'){menu.style.display='none';if(!locked)lock()}else{for(const k in keys)keys[k]=false;menu.style.display='flex';if(locked)document.exitPointerLock();document.getElementById('pause').style.display='none'}return}keys[e.code]=true;if(e.code==='KeyE'&&locked)collect();if(e.code==='KeyR'&&locked){ammo=12;document.getElementById('ammo').textContent=ammo;message('Arma recarregada.');}if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
+document.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyP'){e.preventDefault();const menu=document.getElementById('weaponMenu');if(menu.style.display==='flex'){menu.style.display='none';if(!locked)lock()}else{for(const k in keys)keys[k]=false;menu.style.display='flex';if(locked)document.exitPointerLock();document.getElementById('pause').style.display='none'}return}keys[e.code]=true;if(e.code==='KeyF'&&locked)toggleCar();if(e.code==='KeyE'&&locked&&!isDriving)collect();if(e.code==='KeyR'&&locked){ammo=12;document.getElementById('ammo').textContent=ammo;message('Arma recarregada.');}if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
 document.addEventListener('keyup',e=>keys[e.code]=false);
+function toggleCar(){
+ const d=Math.hypot(camera.position.x-car.position.x,camera.position.z-car.position.z);
+ if(!isDriving&&d<5){
+  isDriving=true;aiming=false;camera.fov=75;camera.updateProjectionMatrix();weapon.visible=false;pistol.visible=false;
+  yaw=car.rotation.y;pitch=0;camera.position.set(car.position.x,1.62,car.position.z+3.8);camera.rotation.set(0,yaw,0,'YXZ');message('Você entrou no veículo. WASD para dirigir; F para sair.');
+ }else if(isDriving){
+  isDriving=false;carSpeed=0;camera.position.set(car.position.x+2.5,1.7,car.position.z+1.5);weapon.visible=selectedWeapon==='rifle';pistol.visible=selectedWeapon==='pistol';message('Você saiu do veículo.');
+ }else message('Chegue perto do carro para entrar.');
+}
 function collect(){let nearest=null,dist=3.8;for(const r of resources){if(r.taken)continue;let d=Math.hypot(camera.position.x-r.x,camera.position.z-r.z);if(d<dist){nearest=r;dist=d}}
  if(!nearest){message('Chegue mais perto de uma árvore ou pedra.');return}
  nearest.taken=true;scene.remove(nearest.obj);if(nearest.type==='wood'){wood+=3;message('+3 madeira coletada')}else{stone+=2;message('+2 pedras coletadas')}updateHud()}
@@ -276,13 +303,38 @@ document.getElementById('resume').onclick=()=>{document.getElementById('pause').
 const clockEl=document.getElementById('clock');let last=performance.now(),survivalTick=0;
 function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/1000,.05);last=now;
  if(gameActive&&document.getElementById('weaponMenu').style.display!=='flex'){
-  const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();
-  if(keys.KeyW||keys.w||keys.ArrowUp)move.add(forward);if(keys.KeyS||keys.s||keys.ArrowDown)move.sub(forward);if(keys.KeyD||keys.d||keys.ArrowRight)move.add(right);if(keys.KeyA||keys.a||keys.ArrowLeft)move.sub(right);
-  if(move.lengthSq()>0){move.normalize().multiplyScalar(6*dt);if(Math.random()<.09)soundEffect(65+Math.random()*25,.045,'triangle',.035);
-   const nx=camera.position.x+move.x,nz=camera.position.z+move.z;
-   const blockedX=obstacles.some(o=>Math.hypot(nx-o.x,camera.position.z-o.z)<o.r+.45);
-   const blockedZ=obstacles.some(o=>Math.hypot(camera.position.x-o.x,nz-o.z)<o.r+.45);
-   if(!blockedX)camera.position.x=nx;if(!blockedZ)camera.position.z=nz;
+  if(locked){
+   if(isDriving){
+    if(keys.KeyW||keys.ArrowUp)carSpeed=Math.min(18,carSpeed+12*dt);
+    else if(keys.KeyS||keys.ArrowDown)carSpeed=Math.max(-7,carSpeed-14*dt);
+    else carSpeed*=Math.pow(.965,dt*60);
+    const steer=(keys.KeyA||keys.ArrowLeft?-1:0)+(keys.KeyD||keys.ArrowRight?1:0);
+    car.rotation.y+=steer*dt*(.85+Math.abs(carSpeed)*.055)*(carSpeed<0?-1:1);
+    car.position.x-=Math.sin(car.rotation.y)*carSpeed*dt;
+    car.position.z-=Math.cos(car.rotation.y)*carSpeed*dt;
+    for(const w of wheels)w.rotation.x+=carSpeed*dt*2.2;
+    camera.position.set(car.position.x+Math.sin(car.rotation.y)*.15,1.62,car.position.z+Math.cos(car.rotation.y)*3.8);
+    yaw=car.rotation.y;camera.rotation.set(0,yaw,0,'YXZ');
+   }else{
+    const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+    const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+    const move=new THREE.Vector3();
+    if(keys.KeyW||keys.ArrowUp)move.add(forward);if(keys.KeyS||keys.ArrowDown)move.sub(forward);
+    if(keys.KeyD||keys.ArrowRight)move.add(right);if(keys.KeyA||keys.ArrowLeft)move.sub(right);
+    const speed=crouching?2.5:6.2;
+    if(move.lengthSq()>0){
+     move.normalize().multiplyScalar(speed*dt);
+     const nx=camera.position.x+move.x,nz=camera.position.z+move.z;
+     const blockedX=obstacles.some(o=>Math.hypot(nx-o.x,camera.position.z-o.z)<o.r+.45);
+     const blockedZ=obstacles.some(o=>Math.hypot(camera.position.x-o.x,nz-o.z)<o.r+.45);
+     if(!blockedX)camera.position.x=nx;if(!blockedZ)camera.position.z=nz;
+    }
+    crouching=!!(keys.ControlLeft||keys.ControlRight||keys.KeyC);
+    const targetHeight=crouching?1.08:1.7;
+    if(keys.Space&&onGround){jumpVelocity=6.2;onGround=false}
+    if(!onGround){jumpVelocity-=17*dt;camera.position.y+=jumpVelocity*dt;if(camera.position.y<=targetHeight){camera.position.y=targetHeight;jumpVelocity=0;onGround=true}}
+    else camera.position.y+=(targetHeight-camera.position.y)*Math.min(1,dt*12);
+   }
   }
   for(const animal of wildlife){
    const dx=camera.position.x-animal.x,dz=camera.position.z-animal.z,dist=Math.hypot(dx,dz);
