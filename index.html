@@ -46,13 +46,13 @@ button:hover{background:#b0d18d}
   <div id="hint">Clique em uma árvore ou pedra próxima e pressione <b>E</b> para coletar</div>
   <div id="toast"></div>
   <div id="bottom"><div class="slot">🪓<small>1</small></div><div class="slot">🪨<small>2</small></div><div class="slot">🍎<small>3</small></div></div>
-  <div id="inventory">🎒 INVENTÁRIO<br>🪵 Madeira: <span id="wood">0</span><br>🪨 Pedra: <span id="stone">0</span><br>🍎 Comida: <span id="food">0</span></div>
+  <div id="inventory">🎒 INVENTÁRIO<br>🪵 Madeira: <span id="wood">0</span><br>🪨 Pedra: <span id="stone">0</span><br>🍎 Comida: <span id="food">0</span><br>🔫 Munição: <span id="ammo">12</span><br><button id="soundToggle" style="pointer-events:auto;padding:6px 9px;margin-top:5px;font-size:11px">🔊 SOM: LIGADO</button></div>
 </div>
 <div id="start"><div class="panel">
   <h1>🌲 SOBREVIVÊNCIA</h1>
   <p class="sub">Você acordou sozinho em uma floresta desconhecida. Encontre recursos, cuide das suas necessidades e sobreviva até o próximo amanhecer.</p>
   <button id="play">ENTRAR NA FLORESTA</button>
-  <div class="controls"><div><b>W A S D</b> — movimentar</div><div><b>MOUSE</b> — olhar ao redor</div><div><b>E</b> — coletar recurso próximo</div><div><b>ESC</b> — liberar o mouse</div></div>
+  <div class="controls"><div><b>W A S D</b> — movimentar</div><div><b>MOUSE</b> — olhar ao redor</div><div><b>E</b> — coletar recurso próximo</div><div><b>CLIQUE</b> — disparar arma</div><div><b>R</b> — recarregar</div><div><b>ESC</b> — liberar o mouse</div></div>
   <div id="multiplayer">MULTIPLAYER: estrutura inicial preparada. A conexão entre jogadores será ativada quando adicionarmos o servidor online.</div>
 </div></div>
 <div id="pause"><div class="panel"><h2>JOGO PAUSADO</h2><p class="sub">Clique para voltar à floresta.</p><button id="resume">CONTINUAR</button></div></div>
@@ -139,8 +139,69 @@ for(let i=0;i<70;i++){let a=rand()*Math.PI*2,d=5+rand()*85;rock(Math.cos(a)*d,Ma
 for(let i=0;i<160;i++){let x=(rand()-.5)*170,z=(rand()-.5)*170;if(Math.hypot(x,z)<4)continue;let b=new THREE.Mesh(new THREE.SphereGeometry(.45+rand()*.35,7,5),mats.grass);b.position.set(x,.25,z);b.scale.y=.55;b.castShadow=true;scene.add(b)}
 // céu e sol visual
 const skySun=new THREE.Mesh(new THREE.SphereGeometry(3,16,12),new THREE.MeshBasicMaterial({color:0xffe6a3}));skySun.position.copy(sun.position).normalize().multiplyScalar(120);scene.add(skySun);
-let yaw=0,pitch=0,locked=false,keys={};const velocity=new THREE.Vector3();let health=100,hunger=100,thirst=100,wood=0,stone=0,food=0,dayTime=8;
+let yaw=0,pitch=0,locked=false,keys={};const velocity=new THREE.Vector3();let health=100,hunger=100,thirst=100,wood=0,stone=0,food=0,dayTime=8,ammo=12;
+
 const toast=document.getElementById('toast');let toastTimer;
+// Áudio procedural da floresta: inicia após o primeiro clique do jogador.
+let audioCtx=null,soundOn=true,ambientGain=null,birdTimer=null;
+function startForestAudio(){
+ if(!soundOn||audioCtx)return;
+ audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+ const master=audioCtx.createGain();master.gain.value=.12;master.connect(audioCtx.destination);
+ ambientGain=master;
+ const buffer=audioCtx.createBuffer(1,audioCtx.sampleRate*2,audioCtx.sampleRate),data=buffer.getChannelData(0);
+ for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*.16;
+ const noise=audioCtx.createBufferSource();noise.buffer=buffer;noise.loop=true;
+ const filter=audioCtx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=520;
+ const wind=audioCtx.createGain();wind.gain.value=.22;noise.connect(filter);filter.connect(wind);wind.connect(master);noise.start();
+ const chirp=()=>{if(!audioCtx||!soundOn)return;const t=audioCtx.currentTime,osc=audioCtx.createOscillator(),g=audioCtx.createGain();osc.type='sine';osc.frequency.setValueAtTime(1900+Math.random()*900,t);osc.frequency.exponentialRampToValueAtTime(2800+Math.random()*700,t+.12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.18,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.22);osc.connect(g);g.connect(master);osc.start(t);osc.stop(t+.24)};
+ birdTimer=setInterval(()=>{if(soundOn&&audioCtx)chirp()},2600+Math.random()*2200);
+}
+function soundEffect(freq=110,duration=.12,type='triangle',volume=.18){
+ if(!soundOn||!audioCtx)return;const o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=audioCtx.currentTime;
+ o.type=type;o.frequency.setValueAtTime(freq,t);g.gain.setValueAtTime(volume,t);g.gain.exponentialRampToValueAtTime(.001,t+duration);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+duration);
+}
+document.getElementById('soundToggle').onclick=()=>{soundOn=!soundOn;document.getElementById('soundToggle').textContent=soundOn?'🔊 SOM: LIGADO':'🔇 SOM: DESLIGADO';if(soundOn){audioCtx=null;startForestAudio()}else if(audioCtx){audioCtx.close();audioCtx=null;clearInterval(birdTimer)}};
+document.getElementById('play').addEventListener('click',startForestAudio,{once:true});
+// Rifle simples em primeira pessoa
+const weapon=new THREE.Group();
+const gunMat=new THREE.MeshStandardMaterial({color:0x252a28,metalness:.65,roughness:.38});
+const woodMat=new THREE.MeshStandardMaterial({color:0x50351f,roughness:.8});
+const body=new THREE.Mesh(new THREE.BoxGeometry(.16,.19,.62),gunMat);body.position.set(.34,-.29,-.62);weapon.add(body);
+const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,.58,10),gunMat);barrel.rotation.x=Math.PI/2;barrel.position.set(.34,-.245,-1.12);weapon.add(barrel);
+const stock=new THREE.Mesh(new THREE.BoxGeometry(.13,.16,.34),woodMat);stock.position.set(.34,-.31,-.22);weapon.add(stock);
+const sight=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.12),gunMat);sight.position.set(.34,-.16,-.92);weapon.add(sight);
+camera.add(weapon);
+// Animais selvagens que caminham pela mata
+const wildlife=[];
+const animalMat=new THREE.MeshStandardMaterial({color:0x795638,roughness:1});
+const darkMat=new THREE.MeshStandardMaterial({color:0x33271e,roughness:1});
+function makeDeer(x,z){
+ const a=new THREE.Group();a.position.set(x,0,z);
+ const torso=new THREE.Mesh(new THREE.SphereGeometry(1,12,9),animalMat);torso.scale.set(.72,.48,1.05);torso.position.y=1.05;a.add(torso);
+ const neck=new THREE.Mesh(new THREE.CylinderGeometry(.19,.29,.8,8),animalMat);neck.position.set(0,1.48,-.68);neck.rotation.x=-.42;a.add(neck);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.27,10,8),animalMat);head.position.set(0,1.88,-.95);head.scale.set(.8,.8,1);a.add(head);
+ const muzzle=new THREE.Mesh(new THREE.ConeGeometry(.13,.35,8),darkMat);muzzle.rotation.x=-Math.PI/2;muzzle.position.set(0,1.77,-1.2);a.add(muzzle);
+ for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.ConeGeometry(.07,.3,6),animalMat);ear.position.set(side*.22,2.12,-.9);ear.rotation.z=side*.5;a.add(ear);
+  for(const zz of [-.55,.55]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.055,.075,.72,6),darkMat);leg.position.set(side*.42,.42,zz);a.add(leg)}}
+ const antlerMat=new THREE.MeshStandardMaterial({color:0x8c795c});
+ for(const side of [-1,1]){const ant=new THREE.Mesh(new THREE.CylinderGeometry(.025,.045,.55,5),antlerMat);ant.position.set(side*.16,2.22,-.88);ant.rotation.z=side*.38;a.add(ant)}
+ scene.add(a);wildlife.push({obj:a,x,z,angle:rand()*Math.PI*2,speed:.45+rand()*.35,hp:2,parts:[torso,head]});
+}
+for(let i=0;i<9;i++){const ang=rand()*Math.PI*2,dist=18+rand()*65;makeDeer(Math.cos(ang)*dist,Math.sin(ang)*dist)}
+const raycaster=new THREE.Raycaster();
+function shoot(){
+ if(!locked)return;
+ if(ammo<=0){message('Sem munição! Pressione R para recarregar.');return}
+ ammo--;document.getElementById('ammo').textContent=ammo;soundEffect(95,.16,'sawtooth',.3);
+ weapon.position.z=.08;setTimeout(()=>weapon.position.z=0,75);
+ raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+ const meshes=wildlife.flatMap(a=>a.parts);
+ const hit=raycaster.intersectObjects(meshes,false)[0];
+ if(hit){const animal=wildlife.find(a=>a.parts.includes(hit.object));if(animal){animal.hp--;message(animal.hp<=0?'Animal abatido.':'Você atingiu o animal!');if(animal.hp<=0){scene.remove(animal.obj);wildlife.splice(wildlife.indexOf(animal),1);food+=2;document.getElementById('food').textContent=food}}}
+}
+document.addEventListener('mousedown',e=>{if(e.button===0&&locked)shoot()});
+
 function message(t){toast.textContent=t;toast.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.opacity=0,1800)}
 function updateHud(){document.getElementById('health').style.width=health+'%';document.getElementById('hunger').style.width=hunger+'%';document.getElementById('thirst').style.width=thirst+'%';document.getElementById('wood').textContent=wood;document.getElementById('stone').textContent=stone;document.getElementById('food').textContent=food}
 function lock(){renderer.domElement.requestPointerLock()}
@@ -148,7 +209,7 @@ document.getElementById('play').onclick=()=>{document.getElementById('start').st
 document.getElementById('resume').onclick=lock;
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;document.getElementById('pause').style.display=(!locked&&document.getElementById('start').style.display==='none')?'flex':'none'});
 document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.45,Math.min(1.45,pitch));camera.rotation.set(pitch,yaw,0,'YXZ')});
-document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE'&&locked)collect();if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
+document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE'&&locked)collect();if(e.code==='KeyR'&&locked){ammo=12;document.getElementById('ammo').textContent=ammo;message('Arma recarregada.');}if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
 document.addEventListener('keyup',e=>keys[e.code]=false);
 function collect(){let nearest=null,dist=3.8;for(const r of resources){if(r.taken)continue;let d=Math.hypot(camera.position.x-r.x,camera.position.z-r.z);if(d<dist){nearest=r;dist=d}}
  if(!nearest){message('Chegue mais perto de uma árvore ou pedra.');return}
@@ -158,7 +219,8 @@ const clockEl=document.getElementById('clock');let last=performance.now(),surviv
 function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/1000,.05);last=now;
  if(locked){
   const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();
-  if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()>0){move.normalize().multiplyScalar(6*dt);let nx=camera.position.x+move.x,nz=camera.position.z+move.z;let blocked=obstacles.some(o=>Math.hypot(nx-o.x,nz-o.z)<o.r+.35);if(!blocked){camera.position.x=nx;camera.position.z=nz}}
+  if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()>0){move.normalize().multiplyScalar(6*dt);if(Math.random()<.09)soundEffect(65+Math.random()*25,.045,'triangle',.035);let nx=camera.position.x+move.x,nz=camera.position.z+move.z;let blocked=obstacles.some(o=>Math.hypot(nx-o.x,nz-o.z)<o.r+.35);if(!blocked){camera.position.x=nx;camera.position.z=nz}}
+  for(const animal of wildlife){const dx=animal.x-camera.position.x,dz=animal.z-camera.position.z;if(Math.hypot(dx,dz)>8){animal.angle+= (Math.random()-.5)*dt*.8;animal.x+=Math.sin(animal.angle)*animal.speed*dt;animal.z+=Math.cos(animal.angle)*animal.speed*dt;animal.obj.position.set(animal.x,0,animal.z);animal.obj.rotation.y=animal.angle;animal.obj.position.y=Math.abs(Math.sin(now*.004+animal.x))*.035}}
   dayTime=(dayTime+dt*.035)%24;survivalTick+=dt;if(survivalTick>12){survivalTick=0;hunger=Math.max(0,hunger-1.2);thirst=Math.max(0,thirst-1.8);if(hunger===0||thirst===0)health=Math.max(0,health-2);updateHud();if(health===0)message('Você não sobreviveu. Atualize a página para recomeçar.')}
  }
  let angle=(dayTime/24)*Math.PI*2-Math.PI/2;sun.position.set(Math.cos(angle)*55,Math.max(4,Math.sin(angle)*65),25);sun.intensity=Math.max(.12,Math.sin(angle)*1.8+.25);scene.fog.color.setHSL(.55,.18,dayTime>19||dayTime<5?.08:.48);scene.background=scene.fog.color;skySun.position.copy(sun.position).normalize().multiplyScalar(120);skySun.visible=sun.position.y>0;
