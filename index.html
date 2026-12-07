@@ -64,16 +64,28 @@ import * as THREE from 'three';
 const mount=document.getElementById('game');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bb7bd);scene.fog=new THREE.FogExp2(0x9bb7bd,0.012);
 const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,500);camera.position.set(0,1.7,5);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;mount.appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xddeeff,0x35452b,1.5));
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));mount.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xddeeff,0x35452b,1.15));\nconst fillLight=new THREE.AmbientLight(0x9bb58a,.28);scene.add(fillLight);
 const sun=new THREE.DirectionalLight(0xffedc4,2.1);sun.position.set(-35,60,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;scene.add(sun);
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({color:0x45613a,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-const mats={trunk:new THREE.MeshStandardMaterial({color:0x59402b,roughness:1}),leaf:new THREE.MeshStandardMaterial({color:0x244d2d,roughness:1}),leaf2:new THREE.MeshStandardMaterial({color:0x35653a,roughness:1}),rock:new THREE.MeshStandardMaterial({color:0x777c75,roughness:1}),grass:new THREE.MeshStandardMaterial({color:0x597a43})};
+// Textura procedural do solo: variações naturais de terra, musgo e folhas
+const groundCanvas=document.createElement('canvas');groundCanvas.width=512;groundCanvas.height=512;
+const gx=groundCanvas.getContext('2d');gx.fillStyle='#4b5938';gx.fillRect(0,0,512,512);
+for(let i=0;i<12500;i++){const x=randSafe()*512,y=randSafe()*512,r=1+randSafe()*9;gx.fillStyle=['rgba(26,43,24,.16)','rgba(125,112,70,.12)','rgba(159,151,105,.10)','rgba(18,35,20,.13)'][i%4];gx.beginPath();gx.arc(x,y,r,0,Math.PI*2);gx.fill()}
+const groundTexture=new THREE.CanvasTexture(groundCanvas);groundTexture.wrapS=groundTexture.wrapT=THREE.RepeatWrapping;groundTexture.repeat.set(34,34);groundTexture.colorSpace=THREE.SRGBColorSpace;groundTexture.anisotropy=8;
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({map:groundTexture,color:0xc5d0a8,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+function randSafe(){return Math.random()}
+const mats={trunk:new THREE.MeshStandardMaterial({color:0x493321,roughness:1}),bark:new THREE.MeshStandardMaterial({color:0x725039,roughness:1}),leaf:new THREE.MeshStandardMaterial({color:0x193d25,roughness:1}),leaf2:new THREE.MeshStandardMaterial({color:0x2d5832,roughness:1}),leaf3:new THREE.MeshStandardMaterial({color:0x426b3b,roughness:1}),rock:new THREE.MeshStandardMaterial({color:0x777c75,roughness:1}),grass:new THREE.MeshStandardMaterial({color:0x597a43,roughness:1})};
 const obstacles=[];const resources=[];
 function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
- const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.22,.38,3.4,7),mats.trunk);trunk.position.y=1.7;trunk.castShadow=true;g.add(trunk);
- for(let i=0;i<3;i++){const crown=new THREE.Mesh(new THREE.ConeGeometry(1.65-i*.22,3.0,8),i===1?mats.leaf2:mats.leaf);crown.position.y=3.2+i*1.05;crown.castShadow=true;g.add(crown)}
- scene.add(g);obstacles.push({x,z,r:.75*s});resources.push({x,z,type:'wood',obj:g,taken:false});
+ const height=4.2+rand()*2.1;
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.20,.43,height,10),mats.trunk);trunk.position.y=height/2;trunk.castShadow=true;trunk.receiveShadow=true;g.add(trunk);
+ // sulcos e placas de casca para quebrar a aparência geométrica
+ for(let k=0;k<5;k++){const bark=new THREE.Mesh(new THREE.CylinderGeometry(.025,.055,height*(.55+rand()*.3),5),mats.bark);bark.position.set(Math.cos(k*1.25)*.25,height*.48,Math.sin(k*1.25)*.25);bark.castShadow=true;g.add(bark)}
+ for(let b=0;b<4;b++){const branch=new THREE.Mesh(new THREE.CylinderGeometry(.055,.13,1.8,7),mats.trunk);branch.position.set((b%2?1:-1)*.72,2.3+b*.45,((b%3)-1)*.35);branch.rotation.z=(b%2?-.75:.75);branch.rotation.x=.25;branch.castShadow=true;g.add(branch)}
+ // copa orgânica em vários volumes sobrepostos
+ const crown=new THREE.Group();crown.position.y=height*.72;
+ for(let j=0;j<13;j++){const a=j*2.399,rad=.45+rand()*1.05,y=(rand()-.5)*2.1;const blob=new THREE.Mesh(new THREE.IcosahedronGeometry(1+rand()*.38,2),[mats.leaf,mats.leaf2,mats.leaf3][j%3]);blob.position.set(Math.cos(a)*rad,y,Math.sin(a)*rad);blob.scale.set(.9+rand()*.5,.8+rand()*.55,.9+rand()*.5);blob.castShadow=true;blob.receiveShadow=true;crown.add(blob)}
+ g.add(crown);scene.add(g);obstacles.push({x,z,r:.78*s});resources.push({x,z,type:'wood',obj:g,taken:false});
 }
 function rock(x,z,s=1){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.75*s,1),mats.rock);m.position.set(x,.48*s,z);m.scale.set(1,.7,1.2);m.rotation.set(Math.random(),Math.random(),Math.random());m.castShadow=true;m.receiveShadow=true;scene.add(m);obstacles.push({x,z,r:.65*s});resources.push({x,z,type:'stone',obj:m,taken:false});}
 let seed=8271;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
