@@ -48,6 +48,17 @@ button:hover{background:#b0d18d}
   <div id="bottom"><div class="slot">🪓<small>1</small></div><div class="slot">🪨<small>2</small></div><div class="slot">🍎<small>3</small></div></div>
   <div id="inventory">🎒 INVENTÁRIO<br>🪵 Madeira: <span id="wood">0</span><br>🪨 Pedra: <span id="stone">0</span><br>🍎 Comida: <span id="food">0</span><br>🔫 Munição: <span id="ammo">12</span><br><button id="soundToggle" style="pointer-events:auto;padding:6px 9px;margin-top:5px;font-size:11px">🔊 SOM: LIGADO</button></div>
 </div>
+<div id="weaponMenu" style="display:none;position:fixed;inset:0;z-index:6;background:#050b08d9;align-items:center;justify-content:center;pointer-events:auto">
+ <div class="panel" style="max-width:440px">
+  <h2>ARSENAL</h2><p class="sub">Selecione a arma que deseja equipar.</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+   <button id="chooseRifle">🔫 RIFLE<br><small>12 disparos</small></button>
+   <button id="choosePistol">🔫 PISTOLA<br><small>12 disparos</small></button>
+  </div>
+  <p id="weaponSelected" style="color:#c8d5ca;margin:16px 0">Arma equipada: Rifle</p>
+  <button id="closeWeapons">FECHAR [P]</button>
+ </div>
+</div>
 <div id="start"><div class="panel">
   <h1>🌲 SOBREVIVÊNCIA</h1>
   <p class="sub">Você acordou sozinho em uma floresta desconhecida. Encontre recursos, cuide das suas necessidades e sobreviva até o próximo amanhecer.</p>
@@ -172,6 +183,18 @@ const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,.58,10),gunMat)
 const stock=new THREE.Mesh(new THREE.BoxGeometry(.13,.16,.34),woodMat);stock.position.set(.34,-.31,-.22);weapon.add(stock);
 const sight=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.12),gunMat);sight.position.set(.34,-.16,-.92);weapon.add(sight);
 camera.add(weapon);
+const pistol=new THREE.Group();
+const pistolBody=new THREE.Mesh(new THREE.BoxGeometry(.14,.16,.34),gunMat);pistolBody.position.set(.34,-.30,-.65);pistol.add(pistolBody);
+const pistolBarrel=new THREE.Mesh(new THREE.CylinderGeometry(.025,.03,.28,8),gunMat);pistolBarrel.rotation.x=Math.PI/2;pistolBarrel.position.set(.34,-.27,-.91);pistol.add(pistolBarrel);
+const pistolGrip=new THREE.Mesh(new THREE.BoxGeometry(.12,.23,.14),woodMat);pistolGrip.position.set(.34,-.44,-.54);pistolGrip.rotation.x=-.18;pistol.add(pistolGrip);
+camera.add(pistol);pistol.visible=false;
+let selectedWeapon='rifle';
+function equipWeapon(which){
+ selectedWeapon=which;weapon.visible=which==='rifle';pistol.visible=which==='pistol';
+ document.getElementById('weaponSelected').textContent='Arma equipada: '+(which==='rifle'?'Rifle':'Pistola');
+ document.getElementById('weaponMenu').style.display='none';
+ if(!locked)lock();
+}
 // Animais selvagens que caminham pela mata
 const wildlife=[];
 const animalMat=new THREE.MeshStandardMaterial({color:0x795638,roughness:1});
@@ -191,16 +214,20 @@ function makeDeer(x,z){
 for(let i=0;i<9;i++){const ang=rand()*Math.PI*2,dist=18+rand()*65;makeDeer(Math.cos(ang)*dist,Math.sin(ang)*dist)}
 const raycaster=new THREE.Raycaster();
 function shoot(){
- if(!locked)return;
+ if(!locked||document.getElementById('weaponMenu').style.display==='flex')return;
  if(ammo<=0){message('Sem munição! Pressione R para recarregar.');return}
  ammo--;document.getElementById('ammo').textContent=ammo;soundEffect(95,.16,'sawtooth',.3);
- weapon.position.z=.08;setTimeout(()=>weapon.position.z=0,75);
+ const activeGun=selectedWeapon==='rifle'?weapon:pistol;activeGun.position.z=.08;setTimeout(()=>activeGun.position.z=0,75);
  raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
  const meshes=wildlife.flatMap(a=>a.parts);
  const hit=raycaster.intersectObjects(meshes,false)[0];
  if(hit){const animal=wildlife.find(a=>a.parts.includes(hit.object));if(animal){animal.hp--;message(animal.hp<=0?'Animal abatido.':'Você atingiu o animal!');if(animal.hp<=0){scene.remove(animal.obj);wildlife.splice(wildlife.indexOf(animal),1);food+=2;document.getElementById('food').textContent=food}}}
 }
 document.addEventListener('mousedown',e=>{if(e.button===0&&locked)shoot()});
+document.getElementById('chooseRifle').onclick=()=>equipWeapon('rifle');
+document.getElementById('choosePistol').onclick=()=>equipWeapon('pistol');
+document.getElementById('closeWeapons').onclick=()=>{document.getElementById('weaponMenu').style.display='none';if(!locked)lock()};
+
 
 function message(t){toast.textContent=t;toast.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.opacity=0,1800)}
 function updateHud(){document.getElementById('health').style.width=health+'%';document.getElementById('hunger').style.width=hunger+'%';document.getElementById('thirst').style.width=thirst+'%';document.getElementById('wood').textContent=wood;document.getElementById('stone').textContent=stone;document.getElementById('food').textContent=food}
@@ -209,7 +236,7 @@ document.getElementById('play').onclick=()=>{document.getElementById('start').st
 document.getElementById('resume').onclick=lock;
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;document.getElementById('pause').style.display=(!locked&&document.getElementById('start').style.display==='none')?'flex':'none'});
 document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.45,Math.min(1.45,pitch));camera.rotation.set(pitch,yaw,0,'YXZ')});
-document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE'&&locked)collect();if(e.code==='KeyR'&&locked){ammo=12;document.getElementById('ammo').textContent=ammo;message('Arma recarregada.');}if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
+document.addEventListener('keydown',e=>{if(e.code==='KeyP'){e.preventDefault();const menu=document.getElementById('weaponMenu');if(menu.style.display==='flex'){menu.style.display='none';if(!locked)lock()}else{menu.style.display='flex';if(locked)document.exitPointerLock()}return}keys[e.code]=true;if(e.code==='KeyE'&&locked)collect();if(e.code==='KeyR'&&locked){ammo=12;document.getElementById('ammo').textContent=ammo;message('Arma recarregada.');}if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
 document.addEventListener('keyup',e=>keys[e.code]=false);
 function collect(){let nearest=null,dist=3.8;for(const r of resources){if(r.taken)continue;let d=Math.hypot(camera.position.x-r.x,camera.position.z-r.z);if(d<dist){nearest=r;dist=d}}
  if(!nearest){message('Chegue mais perto de uma árvore ou pedra.');return}
