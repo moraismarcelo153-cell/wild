@@ -19,7 +19,7 @@
 #bottom{position:absolute;bottom:18px;left:18px;display:flex;gap:8px}
 .slot{width:52px;height:52px;border:1px solid #ffffff66;border-radius:9px;background:#101a16cc;display:grid;place-items:center;font-size:22px;position:relative}
 .slot small{position:absolute;bottom:3px;right:5px;font-size:10px;color:#ddd}
-#inventory{position:absolute;bottom:18px;right:18px;background:#101a16cc;border:1px solid #ffffff30;border-radius:10px;padding:10px 13px;font-size:12px;line-height:1.7;min-width:145px}
+#minimap{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:190px;height:148px;border:2px solid #c6d5c0aa;border-radius:12px;background:#101a16e8;box-shadow:0 4px 18px #000a;overflow:hidden}#minimap canvas{width:100%;height:100%;display:block}#mapLegend{position:absolute;top:5px;left:7px;font-size:9px;color:#fff;background:#101a16bb;padding:3px 5px;border-radius:4px;letter-spacing:.4px;pointer-events:none}#inventory{position:absolute;bottom:18px;right:18px;background:#101a16cc;border:1px solid #ffffff30;border-radius:10px;padding:10px 13px;font-size:12px;line-height:1.7;min-width:145px}
 #toast{position:absolute;top:85px;left:50%;transform:translateX(-50%);background:#16251ddd;border:1px solid #ffffff35;border-radius:9px;padding:10px 16px;opacity:0;transition:opacity .25s}
 #start{position:fixed;inset:0;background:linear-gradient(180deg,#07120bd9,#07120bf2),radial-gradient(ellipse at center,#29432c,#07120b);display:flex;align-items:center;justify-content:center;z-index:5}
 .panel{width:min(560px,92vw);padding:34px;background:#101b16ed;border:1px solid #ffffff30;border-radius:18px;box-shadow:0 20px 80px #0009}
@@ -31,7 +31,7 @@ button:hover{background:#b0d18d}
 .controls div{background:#ffffff0d;padding:9px;border-radius:7px}
 #multiplayer{color:#a9c5ae;font-size:12px;margin-top:15px}
 #pause{display:none;position:fixed;inset:0;background:#07120bc9;z-index:4;align-items:center;justify-content:center;text-align:center}
-@media(max-width:600px){.top{gap:5px;top:8px;left:8px}.stat{min-width:90px;padding:7px}.bar{width:78px}#clock{top:8px;right:8px}.controls{grid-template-columns:1fr}#inventory{font-size:11px}}
+@media(max-width:600px){#minimap{width:132px;height:112px;bottom:8px;left:50%;}.top{gap:5px;top:8px;left:8px}.stat{min-width:90px;padding:7px}.bar{width:78px}#clock{top:8px;right:8px}.controls{grid-template-columns:1fr}#inventory{font-size:11px}}
 </style>
 </head>
 <body>
@@ -45,6 +45,7 @@ button:hover{background:#b0d18d}
   <div id="clock">☀️ 08:00</div><div id="crosshair"></div>
   <div id="hint">Clique em uma árvore ou pedra próxima e pressione <b>E</b> para coletar</div>
   <div id="toast"></div>
+  <div id="minimap"><canvas id="mapCanvas" width="380" height="296"></canvas><div id="mapLegend">MAPA • VOCÊ ▲</div></div>
   <div id="bottom"><div class="slot">🪓<small>1</small></div><div class="slot">🪨<small>2</small></div><div class="slot">🍎<small>3</small></div></div>
   <div id="inventory">🎒 INVENTÁRIO<br>🪵 Madeira: <span id="wood">0</span><br>🪨 Pedra: <span id="stone">0</span><br>🍎 Comida: <span id="food">0</span><br>🔫 Munição: <span id="ammo">12</span><br><button id="soundToggle" style="pointer-events:auto;padding:6px 9px;margin-top:5px;font-size:11px">🔊 SOM: LIGADO</button></div>
 </div>
@@ -450,6 +451,40 @@ makeGangTerritory(38,-42,'Gangue do Norte');
 makeGangTerritory(-48,48,'Gangue da Mata');
 let activeGangTerritory=null;
 
+// Minimapa dinâmico: estrada, cidades, montanhas, gangues e posição do jogador.
+const mapCanvas=document.getElementById('mapCanvas'),mapCtx=mapCanvas.getContext('2d');
+let mapFrame=0;
+function drawMiniMap(){
+ const ctx=mapCtx,W=mapCanvas.width,H=mapCanvas.height;
+ const px=isDriving?car.position.x:camera.position.x,pz=isDriving?car.position.z:camera.position.z;
+ const scale=.43,cx=W/2,cy=H/2;
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#25392d';ctx.fillRect(0,0,W,H);
+ // grade discreta de orientação
+ ctx.strokeStyle='#a8c4a020';ctx.lineWidth=1;
+ for(let x=0;x<W;x+=38){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+ for(let y=0;y<H;y+=38){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ const sx=x=>cx+(x-px)*scale,sy=z=>cy+(z-pz)*scale;
+ // Estrada sinuosa
+ ctx.beginPath();roadSamples.forEach((p,i)=>{const x=sx(p.x),y=sy(p.z);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});
+ ctx.strokeStyle='#b4b0a0';ctx.lineWidth=7;ctx.stroke();
+ ctx.strokeStyle='#343a39';ctx.lineWidth=4;ctx.stroke();
+ // Cidades e ruas
+ for(const city of [{x:roadX(-100)+20,z:-100,label:'VILA'},{x:roadX(105)-20,z:105,label:'CENTRO'}]){
+  const x=sx(city.x),y=sy(city.z);ctx.fillStyle='#c4b99b';ctx.fillRect(x-15,y-12,30,24);
+  ctx.strokeStyle='#e4d7b7';ctx.lineWidth=1;ctx.strokeRect(x-15,y-12,30,24);
+  ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText(city.label,x,y-16);
+ }
+ // Cordilheira ao redor do mapa
+ for(let i=0;i<18;i++){const a=i/18*Math.PI*2,d=158+(i%3)*12,x=sx(Math.cos(a)*d),y=sy(Math.sin(a)*d);ctx.fillStyle='#788274';ctx.beginPath();ctx.moveTo(x,y-7);ctx.lineTo(x-6,y+5);ctx.lineTo(x+6,y+5);ctx.closePath();ctx.fill()}
+ // Áreas dominadas pelas gangues
+ for(const t of gangTerritories){const x=sx(t.x),y=sy(t.z),r=t.radius*scale;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle='#e3333b35';ctx.fill();ctx.strokeStyle='#ff4a50';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#ffb2b2';ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.fillText('GANGUE',x,y-r-4)}
+ // Jogador sempre no centro
+ const direction=isDriving?car.rotation.y:yaw;
+ ctx.save();ctx.translate(cx,cy);ctx.rotate(-direction);
+ ctx.fillStyle='#f4f5e9';ctx.strokeStyle='#111';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-10);ctx.lineTo(-7,8);ctx.lineTo(7,8);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
+ ctx.textAlign='left';ctx.font='10px Arial';ctx.fillStyle='#fff';ctx.fillText('N',W-15,13);
+}
+
 const raycaster=new THREE.Raycaster();
 function shoot(){
  if(!locked||isDriving||document.getElementById('weaponMenu').style.display==='flex')return;
@@ -617,7 +652,7 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/
  }
  let angle=(dayTime/24)*Math.PI*2-Math.PI/2;sun.position.set(Math.cos(angle)*55,Math.max(4,Math.sin(angle)*65),25);sun.intensity=Math.max(.12,Math.sin(angle)*1.8+.25);scene.fog.color.setHSL(.55,.18,dayTime>19||dayTime<5?.08:.48);scene.background=scene.fog.color;skySun.position.copy(sun.position).normalize().multiplyScalar(120);skySun.visible=sun.position.y>0;
  const h=Math.floor(dayTime),m=Math.floor((dayTime-h)*60);clockEl.textContent=(h>=6&&h<18?'☀️ ':'🌙 ')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
- renderer.render(scene,camera)}
+ if(++mapFrame%4===0)drawMiniMap();renderer.render(scene,camera)}
 requestAnimationFrame(animate);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 updateHud();
