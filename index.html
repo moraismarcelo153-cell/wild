@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOBREVIVÊNCIA — Floresta</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101812;color:#fff;font-family:Arial,Helvetica,sans-serif}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #000}
+.top{position:absolute;top:18px;left:18px;display:flex;gap:9px;flex-wrap:wrap}
+.stat{background:#101a16cc;border:1px solid #ffffff30;border-radius:10px;padding:9px 12px;min-width:105px;backdrop-filter:blur(5px)}
+.stat b{display:block;font-size:11px;letter-spacing:1px;color:#d5e5d8;margin-bottom:5px}
+.bar{height:7px;background:#ffffff28;border-radius:10px;overflow:hidden;width:100px}.fill{height:100%;width:100%;transition:width .2s}
+#health{background:#df5757}#hunger{background:#e8a83d}#thirst{background:#48b9e7}
+#clock{position:absolute;top:18px;right:18px;background:#101a16cc;padding:10px 14px;border:1px solid #ffffff30;border-radius:10px;font-size:13px}
+#crosshair{position:absolute;left:50%;top:50%;width:8px;height:8px;border:1px solid #fff;border-radius:50%;transform:translate(-50%,-50%);opacity:.8}
+#hint{position:absolute;bottom:105px;left:50%;transform:translateX(-50%);background:#101a16cc;padding:9px 14px;border-radius:8px;font-size:13px;white-space:nowrap}
+#bottom{position:absolute;bottom:18px;left:18px;display:flex;gap:8px}
+.slot{width:52px;height:52px;border:1px solid #ffffff66;border-radius:9px;background:#101a16cc;display:grid;place-items:center;font-size:22px;position:relative}
+.slot small{position:absolute;bottom:3px;right:5px;font-size:10px;color:#ddd}
+#inventory{position:absolute;bottom:18px;right:18px;background:#101a16cc;border:1px solid #ffffff30;border-radius:10px;padding:10px 13px;font-size:12px;line-height:1.7;min-width:145px}
+#toast{position:absolute;top:85px;left:50%;transform:translateX(-50%);background:#16251ddd;border:1px solid #ffffff35;border-radius:9px;padding:10px 16px;opacity:0;transition:opacity .25s}
+#start{position:fixed;inset:0;background:linear-gradient(180deg,#07120bd9,#07120bf2),radial-gradient(ellipse at center,#29432c,#07120b);display:flex;align-items:center;justify-content:center;z-index:5}
+.panel{width:min(560px,92vw);padding:34px;background:#101b16ed;border:1px solid #ffffff30;border-radius:18px;box-shadow:0 20px 80px #0009}
+h1{margin:0 0 8px;font-size:clamp(30px,6vw,48px);letter-spacing:3px}
+.sub{color:#b9cbbd;line-height:1.5;margin:0 0 24px}
+button{border:0;background:#91b86d;color:#10200f;font-weight:bold;border-radius:9px;padding:14px 22px;font-size:15px;cursor:pointer}
+button:hover{background:#b0d18d}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:20px 0;color:#c8d5ca;font-size:13px}
+.controls div{background:#ffffff0d;padding:9px;border-radius:7px}
+#multiplayer{color:#a9c5ae;font-size:12px;margin-top:15px}
+#pause{display:none;position:fixed;inset:0;background:#07120bc9;z-index:4;align-items:center;justify-content:center;text-align:center}
+@media(max-width:600px){.top{gap:5px;top:8px;left:8px}.stat{min-width:90px;padding:7px}.bar{width:78px}#clock{top:8px;right:8px}.controls{grid-template-columns:1fr}#inventory{font-size:11px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+  <div class="top">
+    <div class="stat"><b>VIDA</b><div class="bar"><div id="health" class="fill"></div></div></div>
+    <div class="stat"><b>FOME</b><div class="bar"><div id="hunger" class="fill"></div></div></div>
+    <div class="stat"><b>SEDE</b><div class="bar"><div id="thirst" class="fill"></div></div></div>
+  </div>
+  <div id="clock">☀️ 08:00</div><div id="crosshair"></div>
+  <div id="hint">Clique em uma árvore ou pedra próxima e pressione <b>E</b> para coletar</div>
+  <div id="toast"></div>
+  <div id="bottom"><div class="slot">🪓<small>1</small></div><div class="slot">🪨<small>2</small></div><div class="slot">🍎<small>3</small></div></div>
+  <div id="inventory">🎒 INVENTÁRIO<br>🪵 Madeira: <span id="wood">0</span><br>🪨 Pedra: <span id="stone">0</span><br>🍎 Comida: <span id="food">0</span></div>
+</div>
+<div id="start"><div class="panel">
+  <h1>🌲 SOBREVIVÊNCIA</h1>
+  <p class="sub">Você acordou sozinho em uma floresta desconhecida. Encontre recursos, cuide das suas necessidades e sobreviva até o próximo amanhecer.</p>
+  <button id="play">ENTRAR NA FLORESTA</button>
+  <div class="controls"><div><b>W A S D</b> — movimentar</div><div><b>MOUSE</b> — olhar ao redor</div><div><b>E</b> — coletar recurso próximo</div><div><b>ESC</b> — liberar o mouse</div></div>
+  <div id="multiplayer">MULTIPLAYER: estrutura inicial preparada. A conexão entre jogadores será ativada quando adicionarmos o servidor online.</div>
+</div></div>
+<div id="pause"><div class="panel"><h2>JOGO PAUSADO</h2><p class="sub">Clique para voltar à floresta.</p><button id="resume">CONTINUAR</button></div></div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+const mount=document.getElementById('game');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bb7bd);scene.fog=new THREE.FogExp2(0x9bb7bd,0.012);
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,500);camera.position.set(0,1.7,5);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;mount.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xddeeff,0x35452b,1.5));
+const sun=new THREE.DirectionalLight(0xffedc4,2.1);sun.position.set(-35,60,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;scene.add(sun);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({color:0x45613a,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const mats={trunk:new THREE.MeshStandardMaterial({color:0x59402b,roughness:1}),leaf:new THREE.MeshStandardMaterial({color:0x244d2d,roughness:1}),leaf2:new THREE.MeshStandardMaterial({color:0x35653a,roughness:1}),rock:new THREE.MeshStandardMaterial({color:0x777c75,roughness:1}),grass:new THREE.MeshStandardMaterial({color:0x597a43})};
+const obstacles=[];const resources=[];
+function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.22,.38,3.4,7),mats.trunk);trunk.position.y=1.7;trunk.castShadow=true;g.add(trunk);
+ for(let i=0;i<3;i++){const crown=new THREE.Mesh(new THREE.ConeGeometry(1.65-i*.22,3.0,8),i===1?mats.leaf2:mats.leaf);crown.position.y=3.2+i*1.05;crown.castShadow=true;g.add(crown)}
+ scene.add(g);obstacles.push({x,z,r:.75*s});resources.push({x,z,type:'wood',obj:g,taken:false});
+}
+function rock(x,z,s=1){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.75*s,1),mats.rock);m.position.set(x,.48*s,z);m.scale.set(1,.7,1.2);m.rotation.set(Math.random(),Math.random(),Math.random());m.castShadow=true;m.receiveShadow=true;scene.add(m);obstacles.push({x,z,r:.65*s});resources.push({x,z,type:'stone',obj:m,taken:false});}
+let seed=8271;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
+for(let i=0;i<230;i++){let a=rand()*Math.PI*2,d=9+rand()*105,x=Math.cos(a)*d,z=Math.sin(a)*d;if(Math.hypot(x,z)<8)continue;tree(x,z,.7+rand()*.85)}
+for(let i=0;i<70;i++){let a=rand()*Math.PI*2,d=5+rand()*85;rock(Math.cos(a)*d,Math.sin(a)*d,.6+rand()*.7)}
+// arbustos e pequenas plantas
+for(let i=0;i<160;i++){let x=(rand()-.5)*170,z=(rand()-.5)*170;if(Math.hypot(x,z)<4)continue;let b=new THREE.Mesh(new THREE.SphereGeometry(.45+rand()*.35,7,5),mats.grass);b.position.set(x,.25,z);b.scale.y=.55;b.castShadow=true;scene.add(b)}
+// céu e sol visual
+const skySun=new THREE.Mesh(new THREE.SphereGeometry(3,16,12),new THREE.MeshBasicMaterial({color:0xffe6a3}));skySun.position.copy(sun.position).normalize().multiplyScalar(120);scene.add(skySun);
+let yaw=0,pitch=0,locked=false,keys={};const velocity=new THREE.Vector3();let health=100,hunger=100,thirst=100,wood=0,stone=0,food=0,dayTime=8;
+const toast=document.getElementById('toast');let toastTimer;
+function message(t){toast.textContent=t;toast.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.style.opacity=0,1800)}
+function updateHud(){document.getElementById('health').style.width=health+'%';document.getElementById('hunger').style.width=hunger+'%';document.getElementById('thirst').style.width=thirst+'%';document.getElementById('wood').textContent=wood;document.getElementById('stone').textContent=stone;document.getElementById('food').textContent=food}
+function lock(){renderer.domElement.requestPointerLock()}
+document.getElementById('play').onclick=()=>{document.getElementById('start').style.display='none';lock()};
+document.getElementById('resume').onclick=lock;
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;document.getElementById('pause').style.display=(!locked&&document.getElementById('start').style.display==='none')?'flex':'none'});
+document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.45,Math.min(1.45,pitch));camera.rotation.set(pitch,yaw,0,'YXZ')});
+document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE'&&locked)collect();if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
+document.addEventListener('keyup',e=>keys[e.code]=false);
+function collect(){let nearest=null,dist=3.8;for(const r of resources){if(r.taken)continue;let d=Math.hypot(camera.position.x-r.x,camera.position.z-r.z);if(d<dist){nearest=r;dist=d}}
+ if(!nearest){message('Chegue mais perto de uma árvore ou pedra.');return}
+ nearest.taken=true;scene.remove(nearest.obj);if(nearest.type==='wood'){wood+=3;message('+3 madeira coletada')}else{stone+=2;message('+2 pedras coletadas')}updateHud()}
+document.getElementById('resume').onclick=()=>{document.getElementById('pause').style.display='none';lock()};
+const clockEl=document.getElementById('clock');let last=performance.now(),survivalTick=0;
+function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/1000,.05);last=now;
+ if(locked){
+  const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();
+  if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()>0){move.normalize().multiplyScalar(6*dt);let nx=camera.position.x+move.x,nz=camera.position.z+move.z;let blocked=obstacles.some(o=>Math.hypot(nx-o.x,nz-o.z)<o.r+.35);if(!blocked){camera.position.x=nx;camera.position.z=nz}}
+  dayTime=(dayTime+dt*.035)%24;survivalTick+=dt;if(survivalTick>12){survivalTick=0;hunger=Math.max(0,hunger-1.2);thirst=Math.max(0,thirst-1.8);if(hunger===0||thirst===0)health=Math.max(0,health-2);updateHud();if(health===0)message('Você não sobreviveu. Atualize a página para recomeçar.')}
+ }
+ let angle=(dayTime/24)*Math.PI*2-Math.PI/2;sun.position.set(Math.cos(angle)*55,Math.max(4,Math.sin(angle)*65),25);sun.intensity=Math.max(.12,Math.sin(angle)*1.8+.25);scene.fog.color.setHSL(.55,.18,dayTime>19||dayTime<5?.08:.48);scene.background=scene.fog.color;skySun.position.copy(sun.position).normalize().multiplyScalar(120);skySun.visible=sun.position.y>0;
+ const h=Math.floor(dayTime),m=Math.floor((dayTime-h)*60);clockEl.textContent=(h>=6&&h<18?'☀️ ':'🌙 ')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+ renderer.render(scene,camera)}
+requestAnimationFrame(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+updateHud();
+</script>
+</body></html>
