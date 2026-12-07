@@ -478,9 +478,11 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/
     if(t.fall>=1.25&&!t.fallen){t.fallen=true;t.falling=false;const oi=obstacles.indexOf(t.obstacle);if(oi>=0)obstacles.splice(oi,1)}
    }
   }
+  // Posição real do jogador: no carro usamos o veículo, não a câmera orbital.
+  const playerX=isDriving?car.position.x:camera.position.x,playerZ=isDriving?car.position.z:camera.position.z;
   // Fauna com inércia, colisão simples e animação das pernas.
   for(const animal of wildlife){
-   const dx=camera.position.x-animal.x,dz=camera.position.z-animal.z,dist=Math.hypot(dx,dz);
+   const dx=playerX-animal.x,dz=playerZ-animal.z,dist=Math.hypot(dx,dz);
    animal.attackCooldown=Math.max(0,animal.attackCooldown-dt);
    let desiredX=0,desiredZ=0;
    if(dist<22){
@@ -503,14 +505,14 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/
    animal.obj.position.set(animal.x,Math.abs(Math.sin(now*.006+animal.phase))*.045,animal.z);
   }
   // Ao entrar em território marcado, os membros da gangue perseguem e atacam.
-  const territory=gangTerritories.find(t=>Math.hypot(camera.position.x-t.x,camera.position.z-t.z)<t.radius);
+  const territory=gangTerritories.find(t=>Math.hypot(playerX-t.x,playerZ-t.z)<t.radius);
   if(territory!==activeGangTerritory){
    activeGangTerritory=territory;
    if(territory){message('ATENÇÃO: território da '+territory.name+'! Eles vão atacar você.');soundEffect(75,.28,'sawtooth',.3)}
    else if(activeGangTerritory===null){} 
   }
   for(const gang of gangs){
-   const dx=camera.position.x-gang.x,dz=camera.position.z-gang.z,dist=Math.hypot(dx,dz);
+   const dx=playerX-gang.x,dz=playerZ-gang.z,dist=Math.hypot(dx,dz);
    gang.attackCooldown=Math.max(0,gang.attackCooldown-dt);
    const inTerritory=territory===gang.territory;
    const alert=inTerritory||dist<13;
