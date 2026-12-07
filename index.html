@@ -19,15 +19,16 @@
 <div id="overlay"><div id="panel"><h1>STRIKE<span> FPS</span></h1><p class="sub">COMBATE TÁTICO · MODO ELIMINAÇÃO</p><p>Entre na partida e enfrente os bots em um mapa urbano 3D.</p><button class="btn" id="start">INICIAR PARTIDA</button><div class="help">W A S D — mover &nbsp; | &nbsp; Mouse — mirar<br>Botão esquerdo — atirar &nbsp; | &nbsp; R — recarregar<br>SHIFT — correr &nbsp; | &nbsp; ESC — pausar</div></div></div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
 const root=document.getElementById('game');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x8999a5);scene.fog=new THREE.Fog(0x8999a5,42,115);
 const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,180);camera.position.set(0,1.7,17);
-const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;root.appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xdceaff,0x44434a,2));const sun=new THREE.DirectionalLight(0xffe0b5,2.1);sun.position.set(-25,45,20);scene.add(sun);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;root.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdceaff,0x35302b,1.65));const sun=new THREE.DirectionalLight(0xffe3c2,3.0);sun.position.set(-25,45,20);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;sun.shadow.bias=-0.00025;scene.add(sun);
 const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(150,150),mat(0x555b5c));ground.rotation.x=-Math.PI/2;ground.position.y=-.08;scene.add(ground);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(150,150),new THREE.MeshStandardMaterial({color:0x62615c,roughness:.96,metalness:0}));ground.rotation.x=-Math.PI/2;ground.position.y=-.08;ground.receiveShadow=true;scene.add(ground);
 const grid=new THREE.GridHelper(150,60,0x687176,0x626a6e);grid.position.y=-.06;scene.add(grid);
-function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);scene.add(m);return m}
+function box(x,y,z,sx,sy,sz,color){const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
 const obstacles=[];
 function building(x,z,w,h,d,color){const b=box(x,h/2,z,w,h,d,color);const roof=box(x,h+.08,z,w+.2,.16,d+.2,0x343a40);obstacles.push({x,z,w,d});for(let yy=2;yy<h-1;yy+=2.5)for(let xx=-w/2+1;xx<w/2-1;xx+=2.5){const win=box(x+xx,yy,z-d/2-.025,.9,1.15,.06,0x8bb2c4);win.material.emissive=new THREE.Color(0x142b36)}return b}
 building(-18,-15,12,12,15,0x77736d);building(18,-19,14,17,13,0x6d7479);building(-23,17,11,9,14,0x8a8277);building(23,18,13,13,12,0x73777a);building(0,-34,17,20,10,0x777e82);building(0,35,20,14,11,0x77716a);
@@ -41,23 +42,34 @@ for(const [x,z] of [[-8,-8],[8,8],[-13,8],[13,-8],[0,-15],[0,15],[-30,0],[30,0]]
 for(const [x,z,sx,sz] of [[0,-57,120,2],[0,57,120,2],[-57,0,2,120],[57,0,2,120]])box(x,3,z,sx,6,sz,0x42494e);
 let yaw=0,pitch=0,health=100,ammo=30,reserve=90,reloading=false,active=false,elapsed=0,blue=0,red=0,move={};const clockEl=document.getElementById('clock');
 const ray=new THREE.Raycaster();const bots=[];const botMat=mat(0xb64242);const allyMat=mat(0x327db5);
+const soldierLoader=new GLTFLoader();
+let soldierTemplate=null;
+const soldierModelUrl='https://cdn.mint.gg/owned-artifacts/1afe19cacd0a333a388fd45e1f1b75c1416935eeb98c1f1ec3a2ce1e836c2b7b';
+function attachSoldierModel(bot){
+ if(!soldierTemplate||bot.g.userData.modelAttached)return;
+ const model=soldierTemplate.clone(true);
+ const bounds=new THREE.Box3().setFromObject(model);
+ const center=bounds.getCenter(new THREE.Vector3());
+ model.position.x-=center.x;
+ model.position.z-=center.z;
+ model.position.y-=bounds.min.y;
+ model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;if(o.material){o.material.roughness=Math.max(.55,o.material.roughness??.8);o.material.metalness=Math.min(.18,o.material.metalness??0)}}});
+ bot.g.add(model);
+ bot.g.userData.modelAttached=true;
+ bot.g.userData.model=model;
+}
+soldierLoader.load(soldierModelUrl,gltf=>{
+ soldierTemplate=gltf.scene;
+ bots.forEach(attachSoldierModel);
+},undefined,err=>console.warn('Modelo 3D do soldado não carregou:',err));
 function makeBot(team,x,z){
- const g=new THREE.Group(),uniform=team==='red'?0x7d3430:0x294c68,cloth=mat(uniform),dark=mat(0x20252b),armor=mat(team==='red'?0x3d3030:0x263642),skin=mat(0xb98f72),metal=mat(0x171c20);
- const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.31,.62,5,9),cloth);torso.position.y=1.12;g.add(torso);
- const vest=new THREE.Mesh(new THREE.BoxGeometry(.58,.58,.25),armor);vest.position.set(0,1.18,-.015);g.add(vest);
- for(let side of [-1,1]){const pouch=new THREE.Mesh(new THREE.BoxGeometry(.16,.2,.13),dark);pouch.position.set(side*.19,1.13,-.16);g.add(pouch);
- const shoulder=new THREE.Mesh(new THREE.SphereGeometry(.17,9,7),armor);shoulder.position.set(side*.38,1.38,0);g.add(shoulder);
- const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.48,4,7),cloth);arm.position.set(side*.39,1.02,-.01);arm.rotation.z=side*-.13;g.add(arm);
- const glove=new THREE.Mesh(new THREE.SphereGeometry(.105,8,6),dark);glove.position.set(side*.4,.74,-.04);g.add(glove);
- const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.14,.53,4,7),dark);leg.position.set(side*.17,.48,0);g.add(leg);
- const boot=new THREE.Mesh(new THREE.BoxGeometry(.22,.14,.34),metal);boot.position.set(side*.17,.12,-.07);g.add(boot)}
- const neck=new THREE.Mesh(new THREE.CylinderGeometry(.1,.12,.15,8),skin);neck.position.y=1.55;g.add(neck);
- const head=new THREE.Mesh(new THREE.SphereGeometry(.235,12,10),skin);head.position.y=1.77;g.add(head);
- const helmet=new THREE.Mesh(new THREE.SphereGeometry(.255,12,8,0,Math.PI*2,0,Math.PI*.58),dark);helmet.position.y=1.88;g.add(helmet);
- const visor=new THREE.Mesh(new THREE.BoxGeometry(.31,.09,.08),mat(0x182a34));visor.position.set(0,1.79,-.19);g.add(visor);
- const pack=new THREE.Mesh(new THREE.BoxGeometry(.34,.48,.2),dark);pack.position.set(0,1.18,.2);g.add(pack);
- const rifle=boxInGroup(g,.32,1.12,-.38,.58,.1,.12,0x171b20);boxInGroup(g,.32,1.12,-.7,.08,.08,.45,0x252a2e);
- g.position.set(x,0,z);scene.add(g);bots.push({g,team,hp:100,fire:Math.random()*2,alive:true,dir:Math.random()*6.28,limbs:g.children.filter((o,i)=>i===5||i===6||i===7||i===8),phase:Math.random()*6})}
+ const g=new THREE.Group();
+ g.position.set(x,0,z);
+ scene.add(g);
+ const bot={g,team,hp:100,fire:Math.random()*2,alive:true,dir:Math.random()*6.28,limbs:[],phase:Math.random()*6};
+ bots.push(bot);
+ attachSoldierModel(bot);
+}
 function boxInGroup(g,x,y,z,sx,sy,sz,c){const o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat(c));o.position.set(x,y,z);g.add(o);return o}
 for(let i=0;i<7;i++){makeBot('red',-25+(i%4)*15,-28+Math.floor(i/4)*12);makeBot('blue',-24+(i%4)*15,24+Math.floor(i/4)*9)}
 const gun=new THREE.Group();const gm= new THREE.Mesh(new THREE.BoxGeometry(.16,.18,.72),mat(0x20252a));gm.position.set(.28,-.24,-.58);gun.add(gm);const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.42,8),mat(0x111519));barrel.rotation.x=Math.PI/2;barrel.position.set(.28,-.22,-1.08);gun.add(barrel);const grip=new THREE.Mesh(new THREE.BoxGeometry(.12,.28,.16),mat(0x34383a));grip.position.set(.28,-.42,-.42);gun.add(grip);camera.add(gun);scene.add(camera);
@@ -84,7 +96,7 @@ document.addEventListener('mousemove',e=>{if(!active||document.pointerLockElemen
 document.addEventListener('keydown',e=>{move[e.code]=true;if(e.code==='KeyR')reload()});document.addEventListener('keyup',e=>move[e.code]=false);document.addEventListener('mousedown',e=>{if(e.button===0)shoot()});
 function blocked(x,z){return obstacles.some(o=>Math.abs(x-o.x)<o.w/2+.6&&Math.abs(z-o.z)<o.d/2+.6)}
 function update(dt){if(!active)return;elapsed+=dt;const left=(move.KeyA?1:0)-(move.KeyD?1:0),forward=(move.KeyW?1:0)-(move.KeyS?1:0);const speed=move.ShiftLeft?10:6;const dx=(Math.sin(yaw)*forward+Math.cos(yaw)*left)*speed*dt,dz=(-Math.cos(yaw)*forward+Math.sin(yaw)*left)*speed*dt;let nx=camera.position.x+dx,nz=camera.position.z+dz;if((left||forward)&&elapsed-lastStep>.34){stepSound();lastStep=elapsed}if(!blocked(nx,camera.position.z))camera.position.x=THREE.MathUtils.clamp(nx,-53,53);if(!blocked(camera.position.x,nz))camera.position.z=THREE.MathUtils.clamp(nz,-53,53);
-for(const b of bots){if(!b.alive)continue;b.phase+=dt*7; b.limbs.forEach((limb,i)=>{limb.rotation.x=Math.sin(b.phase+i*Math.PI)*.28});b.fire-=dt;const p=b.g.position,player=camera.position;const dx=player.x-p.x,dz=player.z-p.z,d=Math.hypot(dx,dz);if(b.team==='red'){if(d>7){p.x+=dx/d*dt*1.6;p.z+=dz/d*dt*1.6}else if(d<28&&b.fire<=0){b.fire=1.5+Math.random();if(Math.random()<.28){health=Math.max(0,health-8);hud();if(health<=0){red++;message('VOCÊ FOI ELIMINADO');setTimeout(()=>endGame('VERMELHO VENCEU!'),700)}}}}else{b.dir+=Math.sin(elapsed+b.g.id)*dt*.4;p.x+=Math.sin(b.dir)*dt*.8;p.z+=Math.cos(b.dir)*dt*.8}}
+for(const b of bots){if(!b.alive)continue;b.phase+=dt*7;const model=b.g.userData.model;if(model){model.position.y=.025+Math.abs(Math.sin(b.phase))*.018;}b.fire-=dt;const p=b.g.position,player=camera.position;const dx=player.x-p.x,dz=player.z-p.z,d=Math.hypot(dx,dz);if(b.team==='red'){if(d>7){p.x+=dx/d*dt*1.6;p.z+=dz/d*dt*1.6}else if(d<28&&b.fire<=0){b.fire=1.5+Math.random();if(Math.random()<.28){health=Math.max(0,health-8);hud();if(health<=0){red++;message('VOCÊ FOI ELIMINADO');setTimeout(()=>endGame('VERMELHO VENCEU!'),700)}}}}else{b.dir+=Math.sin(elapsed+b.g.id)*dt*.4;p.x+=Math.sin(b.dir)*dt*.8;p.z+=Math.cos(b.dir)*dt*.8}}
 if(elapsed>=300)endGame(blue>=red?'AZUL VENCEU!':'VERMELHO VENCEU!');const remaining=Math.max(0,300-elapsed);clockEl.textContent=String(Math.floor(remaining/60)).padStart(2,'0')+':'+String(Math.floor(remaining%60)).padStart(2,'0')}
 let last=performance.now();function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.04);last=now;update(dt);renderer.render(scene,camera)}requestAnimationFrame(loop);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
