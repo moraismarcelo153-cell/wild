@@ -77,16 +77,59 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStand
 function randSafe(){return Math.random()}
 const mats={trunk:new THREE.MeshStandardMaterial({color:0x493321,roughness:1}),bark:new THREE.MeshStandardMaterial({color:0x725039,roughness:1}),leaf:new THREE.MeshStandardMaterial({color:0x193d25,roughness:1}),leaf2:new THREE.MeshStandardMaterial({color:0x2d5832,roughness:1}),leaf3:new THREE.MeshStandardMaterial({color:0x426b3b,roughness:1}),rock:new THREE.MeshStandardMaterial({color:0x777c75,roughness:1}),grass:new THREE.MeshStandardMaterial({color:0x597a43,roughness:1})};
 const obstacles=[];const resources=[];
-function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
- const height=4.2+rand()*2.1;
- const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.20,.43,height,10),mats.trunk);trunk.position.y=height/2;trunk.castShadow=true;trunk.receiveShadow=true;g.add(trunk);
- // sulcos e placas de casca para quebrar a aparência geométrica
- for(let k=0;k<5;k++){const bark=new THREE.Mesh(new THREE.CylinderGeometry(.025,.055,height*(.55+rand()*.3),5),mats.bark);bark.position.set(Math.cos(k*1.25)*.25,height*.48,Math.sin(k*1.25)*.25);bark.castShadow=true;g.add(bark)}
- for(let b=0;b<4;b++){const branch=new THREE.Mesh(new THREE.CylinderGeometry(.055,.13,1.8,7),mats.trunk);branch.position.set((b%2?1:-1)*.72,2.3+b*.45,((b%3)-1)*.35);branch.rotation.z=(b%2?-.75:.75);branch.rotation.x=.25;branch.castShadow=true;g.add(branch)}
- // copa orgânica em vários volumes sobrepostos
- const crown=new THREE.Group();crown.position.y=height*.72;
- for(let j=0;j<13;j++){const a=j*2.399,rad=.45+rand()*1.05,y=(rand()-.5)*2.1;const blob=new THREE.Mesh(new THREE.IcosahedronGeometry(1+rand()*.38,2),[mats.leaf,mats.leaf2,mats.leaf3][j%3]);blob.position.set(Math.cos(a)*rad,y,Math.sin(a)*rad);blob.scale.set(.9+rand()*.5,.8+rand()*.55,.9+rand()*.5);blob.castShadow=true;blob.receiveShadow=true;crown.add(blob)}
- g.add(crown);scene.add(g);obstacles.push({x,z,r:.78*s});resources.push({x,z,type:'wood',obj:g,taken:false});
+function tree(x,z,s=1){
+ const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
+ const height=5.2+rand()*2.5;
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.16,.48,height,9),mats.trunk);
+ trunk.position.y=height/2;trunk.castShadow=true;trunk.receiveShadow=true;g.add(trunk);
+ // Casca irregular e raízes aparentes
+ for(let k=0;k<7;k++){
+  const a=k*Math.PI*2/7,lean=.18+rand()*.18;
+  const root=new THREE.Mesh(new THREE.CylinderGeometry(.015,.13,1.15,5),mats.bark);
+  root.position.set(Math.cos(a)*.34,.48,Math.sin(a)*.34);
+  root.rotation.z=Math.cos(a)*lean;root.rotation.x=Math.sin(a)*lean;
+  root.castShadow=true;g.add(root);
+ }
+ for(let k=0;k<8;k++){
+  const a=k*2.4, bark=new THREE.Mesh(new THREE.CylinderGeometry(.018,.045,height*(.45+rand()*.4),4),mats.bark);
+  bark.position.set(Math.cos(a)*.19,height*.48,Math.sin(a)*.19);
+  bark.rotation.z=(rand()-.5)*.12;bark.castShadow=true;g.add(bark);
+ }
+ // Galhos que saem do tronco em direções e alturas diferentes
+ function limb(from,to,r1,r2){
+  const A=new THREE.Vector3(from[0],from[1],from[2]),B=new THREE.Vector3(to[0],to[1],to[2]);
+  const d=new THREE.Vector3().subVectors(B,A),mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,d.length(),6),mats.trunk);
+  mesh.position.copy(A).add(B).multiplyScalar(.5);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());mesh.castShadow=true;g.add(mesh);
+ }
+ const tips=[];
+ for(let b=0;b<9;b++){
+  const a=b*2.399+rand()*.45,level=height*(.48+rand()*.35),reach=1.25+rand()*1.25;
+  const base=[Math.cos(a)*.12,level,Math.sin(a)*.12];
+  const tip=[Math.cos(a)*reach,level+.35+rand()*1.25,Math.sin(a)*reach];
+  limb(base,tip,.045,.14);
+  const twig=[tip[0]+Math.cos(a+.8)*.65,tip[1]+.35,tip[2]+Math.sin(a+.8)*.65];
+  limb(tip,twig,.018,.055);tips.push(tip,twig);
+ }
+ // Copa assimétrica: folhas em pequenos grupos angulosos, sem esferas
+ const leafGeos=[new THREE.IcosahedronGeometry(1,0),new THREE.DodecahedronGeometry(1,0)];
+ for(let j=0;j<42;j++){
+  const a=j*2.399+rand()*.8,rad=.35+rand()*1.75;
+  const y=height*.69+(rand()-.5)*2.7;
+  const geo=leafGeos[j%2];
+  const leaf=new THREE.Mesh(geo,[mats.leaf,mats.leaf2,mats.leaf3][j%3]);
+  leaf.position.set(Math.cos(a)*rad,y,Math.sin(a)*rad);
+  leaf.rotation.set(rand()*1.4,rand()*Math.PI*2,rand()*1.4);
+  leaf.scale.set(.45+rand()*.8,.28+rand()*.65,.42+rand()*.75);
+  leaf.castShadow=true;leaf.receiveShadow=true;g.add(leaf);
+ }
+ // Ramos menores e brotos nas extremidades para quebrar o contorno
+ for(let i=0;i<tips.length;i++){
+  const p=tips[i],a=Math.atan2(p[2],p[0]);
+  const sprout=new THREE.Mesh(new THREE.IcosahedronGeometry(.48+rand()*.25,0),[mats.leaf,mats.leaf2,mats.leaf3][i%3]);
+  sprout.position.set(p[0],p[1],p[2]);sprout.rotation.set(rand(),a,rand());
+  sprout.scale.set(.8,.55,.75);sprout.castShadow=true;g.add(sprout);
+ }
+ scene.add(g);obstacles.push({x,z,r:.9*s});resources.push({x,z,type:'wood',obj:g,taken:false});
 }
 function rock(x,z,s=1){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.75*s,1),mats.rock);m.position.set(x,.48*s,z);m.scale.set(1,.7,1.2);m.rotation.set(Math.random(),Math.random(),Math.random());m.castShadow=true;m.receiveShadow=true;scene.add(m);obstacles.push({x,z,r:.65*s});resources.push({x,z,type:'stone',obj:m,taken:false});}
 let seed=8271;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
