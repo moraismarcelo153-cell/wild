@@ -196,12 +196,19 @@ let yaw=0,pitch=0,locked=false,gameActive=false,keys={},aiming=false,isDriving=f
 
 const toast=document.getElementById('toast');let toastTimer;
 // Áudio procedural da floresta: inicia após o primeiro clique do jogador.
-let audioCtx=null,soundOn=true,ambientGain=null,birdTimer=null;
+let audioCtx=null,soundOn=true,ambientGain=null,birdTimer=null,engineOsc=null,engineOsc2=null,engineGain=null,engineFilter=null;
 function startForestAudio(){
  if(!soundOn||audioCtx)return;
  audioCtx=new (window.AudioContext||window.webkitAudioContext)();
  const master=audioCtx.createGain();master.gain.value=.12;master.connect(audioCtx.destination);
  ambientGain=master;
+ // Motor contínuo do carro: o tom sobe e ganha volume conforme a aceleração.
+ engineOsc=audioCtx.createOscillator();engineOsc.type='sawtooth';
+ engineOsc2=audioCtx.createOscillator();engineOsc2.type='triangle';
+ engineFilter=audioCtx.createBiquadFilter();engineFilter.type='lowpass';engineFilter.frequency.value=260;
+ engineGain=audioCtx.createGain();engineGain.gain.value=0;
+ engineOsc.connect(engineFilter);engineOsc2.connect(engineFilter);engineFilter.connect(engineGain);engineGain.connect(master);
+ engineOsc.start();engineOsc2.start();
  const buffer=audioCtx.createBuffer(1,audioCtx.sampleRate*2,audioCtx.sampleRate),data=buffer.getChannelData(0);
  for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*.16;
  const noise=audioCtx.createBufferSource();noise.buffer=buffer;noise.loop=true;
@@ -210,11 +217,19 @@ function startForestAudio(){
  const chirp=()=>{if(!audioCtx||!soundOn)return;const t=audioCtx.currentTime,osc=audioCtx.createOscillator(),g=audioCtx.createGain();osc.type='sine';osc.frequency.setValueAtTime(1900+Math.random()*900,t);osc.frequency.exponentialRampToValueAtTime(2800+Math.random()*700,t+.12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.18,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.22);osc.connect(g);g.connect(master);osc.start(t);osc.stop(t+.24)};
  birdTimer=setInterval(()=>{if(soundOn&&audioCtx)chirp()},2600+Math.random()*2200);
 }
+function updateEngineAudio(){
+ if(!audioCtx||!engineOsc||!engineGain)return;
+ const speed=Math.abs(carSpeed||0),t=audioCtx.currentTime;
+ engineOsc.frequency.setTargetAtTime(42+speed*5.2,t,.08);
+ engineOsc2.frequency.setTargetAtTime(68+speed*8.1,t,.08);
+ engineGain.gain.setTargetAtTime(isDriving&&soundOn?.055+Math.min(speed/18,.8)*.095:0,t,.12);
+ engineFilter.frequency.setTargetAtTime(150+speed*38,t,.12);
+}
 function soundEffect(freq=110,duration=.12,type='triangle',volume=.18){
  if(!soundOn||!audioCtx)return;const o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=audioCtx.currentTime;
  o.type=type;o.frequency.setValueAtTime(freq,t);g.gain.setValueAtTime(volume,t);g.gain.exponentialRampToValueAtTime(.001,t+duration);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+duration);
 }
-document.getElementById('soundToggle').onclick=()=>{soundOn=!soundOn;document.getElementById('soundToggle').textContent=soundOn?'🔊 SOM: LIGADO':'🔇 SOM: DESLIGADO';if(soundOn){audioCtx=null;startForestAudio()}else if(audioCtx){audioCtx.close();audioCtx=null;clearInterval(birdTimer)}};
+document.getElementById('soundToggle').onclick=()=>{soundOn=!soundOn;document.getElementById('soundToggle').textContent=soundOn?'🔊 SOM: LIGADO':'🔇 SOM: DESLIGADO';if(soundOn){audioCtx=null;engineOsc=engineOsc2=engineGain=engineFilter=null;startForestAudio()}else if(audioCtx){audioCtx.close();audioCtx=null;engineOsc=engineOsc2=engineGain=engineFilter=null;clearInterval(birdTimer)}};
 document.getElementById('play').addEventListener('click',startForestAudio,{once:true});
 // Rifle simples em primeira pessoa
 const weapon=new THREE.Group();
@@ -318,16 +333,16 @@ document.addEventListener('pointerlockchange',()=>{
  const menuOpen=document.getElementById('weaponMenu').style.display==='flex';
  document.getElementById('pause').style.display=(!locked&&!menuOpen&&document.getElementById('start').style.display==='none')?'flex':'none';
 });
-document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.45,Math.min(1.45,pitch));camera.rotation.set(pitch,yaw,0,'YXZ')});
+document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-.85,Math.min(.55,pitch));if(!isDriving)camera.rotation.set(pitch,yaw,0,'YXZ')});
 document.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();if(e.code==='KeyP'){e.preventDefault();const menu=document.getElementById('weaponMenu');if(menu.style.display==='flex'){menu.style.display='none';if(!locked)lock()}else{for(const k in keys)keys[k]=false;menu.style.display='flex';if(locked)document.exitPointerLock();document.getElementById('pause').style.display='none'}return}keys[e.code]=true;if(e.code==='KeyF'&&locked)toggleCar();if(e.code==='KeyE'&&locked&&!isDriving)collect();if(e.code==='KeyR'&&locked){ammo=12;document.getElementById('ammo').textContent=ammo;message('Arma recarregada.');}if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
 document.addEventListener('keyup',e=>keys[e.code]=false);
 function toggleCar(){
  const d=Math.hypot(camera.position.x-car.position.x,camera.position.z-car.position.z);
  if(!isDriving&&d<5){
   isDriving=true;aiming=false;camera.fov=75;camera.updateProjectionMatrix();weapon.visible=false;pistol.visible=false;
-  yaw=car.rotation.y;pitch=0;camera.position.set(car.position.x,1.62,car.position.z+3.8);camera.rotation.set(0,yaw,0,'YXZ');message('Você entrou no veículo. WASD para dirigir; F para sair.');
+  yaw=car.rotation.y;pitch=-.16;camera.position.set(car.position.x+Math.sin(yaw)*7,3,car.position.z+Math.cos(yaw)*7);camera.lookAt(car.position.x,1.25,car.position.z);message('Você entrou no veículo. WASD dirige; mouse gira a câmera livremente; F para sair.');
  }else if(isDriving){
-  isDriving=false;carSpeed=0;camera.position.set(car.position.x+2.5,1.7,car.position.z+1.5);weapon.visible=selectedWeapon==='rifle';pistol.visible=selectedWeapon==='pistol';message('Você saiu do veículo.');
+  isDriving=false;carSpeed=0;camera.position.set(car.position.x+2.5,1.7,car.position.z+1.5);camera.rotation.set(pitch,yaw,0,'YXZ');weapon.visible=selectedWeapon==='rifle';pistol.visible=selectedWeapon==='pistol';message('Você saiu do veículo.');
  }else message('Chegue perto do carro para entrar.');
 }
 function collect(){let nearest=null,dist=3.8;for(const r of resources){if(r.taken)continue;let d=Math.hypot(camera.position.x-r.x,camera.position.z-r.z);if(d<dist){nearest=r;dist=d}}
@@ -347,9 +362,13 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/
     car.position.x-=Math.sin(car.rotation.y)*carSpeed*dt;
     car.position.z-=Math.cos(car.rotation.y)*carSpeed*dt;
     for(const w of wheels)w.rotation.x+=carSpeed*dt*2.2;
-    camera.position.set(car.position.x+Math.sin(car.rotation.y)*.15,1.62,car.position.z+Math.cos(car.rotation.y)*3.8);
-    yaw=car.rotation.y;camera.rotation.set(0,yaw,0,'YXZ');
+    const orbitDistance=7+Math.abs(pitch)*2;
+    const targetY=1.25;
+    camera.position.set(car.position.x+Math.sin(yaw)*orbitDistance,targetY+2.1-pitch*3,car.position.z+Math.cos(yaw)*orbitDistance);
+    camera.lookAt(car.position.x,targetY,car.position.z);
+    updateEngineAudio();
    }else{
+    updateEngineAudio();
     const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
     const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
     const move=new THREE.Vector3();
