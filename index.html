@@ -228,7 +228,7 @@ function makeDeer(x,z){
   for(const zz of [-.55,.55]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.055,.075,.72,6),darkMat);leg.position.set(side*.42,.42,zz);a.add(leg)}}
  const antlerMat=new THREE.MeshStandardMaterial({color:0x8c795c});
  for(const side of [-1,1]){const ant=new THREE.Mesh(new THREE.CylinderGeometry(.025,.045,.55,5),antlerMat);ant.position.set(side*.16,2.22,-.88);ant.rotation.z=side*.38;a.add(ant)}
- scene.add(a);wildlife.push({obj:a,x,z,angle:rand()*Math.PI*2,speed:.45+rand()*.35,hp:2,parts:[torso,head]});
+ scene.add(a);wildlife.push({obj:a,x,z,angle:rand()*Math.PI*2,speed:.45+rand()*.35,hp:2,attackCooldown:rand()*.8,parts:[torso,head]});
 }
 for(let i=0;i<9;i++){const ang=rand()*Math.PI*2,dist=18+rand()*65;makeDeer(Math.cos(ang)*dist,Math.sin(ang)*dist)}
 const raycaster=new THREE.Raycaster();
@@ -274,7 +274,31 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/
  if(locked){
   const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));let move=new THREE.Vector3();
   if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);if(move.lengthSq()>0){move.normalize().multiplyScalar(6*dt);if(Math.random()<.09)soundEffect(65+Math.random()*25,.045,'triangle',.035);let nx=camera.position.x+move.x,nz=camera.position.z+move.z;let blocked=obstacles.some(o=>Math.hypot(nx-o.x,nz-o.z)<o.r+.35);if(!blocked){camera.position.x=nx;camera.position.z=nz}}
-  for(const animal of wildlife){const dx=animal.x-camera.position.x,dz=animal.z-camera.position.z;if(Math.hypot(dx,dz)>8){animal.angle+= (Math.random()-.5)*dt*.8;animal.x+=Math.sin(animal.angle)*animal.speed*dt;animal.z+=Math.cos(animal.angle)*animal.speed*dt;animal.obj.position.set(animal.x,0,animal.z);animal.obj.rotation.y=animal.angle;animal.obj.position.y=Math.abs(Math.sin(now*.004+animal.x))*.035}}
+  for(const animal of wildlife){
+   const dx=camera.position.x-animal.x,dz=camera.position.z-animal.z,dist=Math.hypot(dx,dz);
+   animal.attackCooldown=Math.max(0,animal.attackCooldown-dt);
+   if(dist<22){
+    // Animais percebem o jogador e correm na direção dele.
+    if(dist>1.65){
+     const chaseSpeed=dist>7?2.9:2.15;
+     animal.x+=(dx/(dist||1))*chaseSpeed*dt;
+     animal.z+=(dz/(dist||1))*chaseSpeed*dt;
+    }else if(animal.attackCooldown<=0){
+     health=Math.max(0,health-10);animal.attackCooldown=1.15;
+     updateHud();message(health>0?'UM ANIMAL ESTÁ TE ATACANDO! -10 DE VIDA':'Você foi derrubado pelos animais! Atualize a página para recomeçar.');
+     soundEffect(48,.32,'sawtooth',.42);
+     camera.position.y=1.58;
+     setTimeout(()=>{if(camera.position.y<1.7)camera.position.y=1.7},130);
+    }
+    animal.obj.rotation.y=Math.atan2(-dx,-dz);
+   }else{
+    animal.angle+=(Math.random()-.5)*dt*.8;
+    animal.x+=Math.sin(animal.angle)*animal.speed*dt;
+    animal.z+=Math.cos(animal.angle)*animal.speed*dt;
+   }
+   animal.obj.position.set(animal.x,Math.abs(Math.sin(now*.004+animal.x))*.035,animal.z);
+  }
+
   dayTime=(dayTime+dt*.035)%24;survivalTick+=dt;if(survivalTick>12){survivalTick=0;hunger=Math.max(0,hunger-1.2);thirst=Math.max(0,thirst-1.8);if(hunger===0||thirst===0)health=Math.max(0,health-2);updateHud();if(health===0)message('Você não sobreviveu. Atualize a página para recomeçar.')}
  }
  let angle=(dayTime/24)*Math.PI*2-Math.PI/2;sun.position.set(Math.cos(angle)*55,Math.max(4,Math.sin(angle)*65),25);sun.intensity=Math.max(.12,Math.sin(angle)*1.8+.25);scene.fog.color.setHSL(.55,.18,dayTime>19||dayTime<5?.08:.48);scene.background=scene.fog.color;skySun.position.copy(sun.position).normalize().multiplyScalar(120);skySun.visible=sun.position.y>0;
