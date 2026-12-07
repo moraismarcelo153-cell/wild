@@ -74,7 +74,7 @@ button:hover{background:#b0d18d}
 import * as THREE from 'three';
 const mount=document.getElementById('game');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bb7bd);scene.fog=new THREE.FogExp2(0x9bb7bd,0.012);
-const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,500);camera.position.set(0,1.7,5);
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,500);camera.position.set(0,1.7,5);scene.add(camera);
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));mount.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xddeeff,0x35452b,1.15));
 const fillLight=new THREE.AmbientLight(0x9bb58a,.28);scene.add(fillLight);
@@ -183,11 +183,29 @@ const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,.58,10),gunMat)
 const stock=new THREE.Mesh(new THREE.BoxGeometry(.13,.16,.34),woodMat);stock.position.set(.34,-.31,-.22);weapon.add(stock);
 const sight=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.12),gunMat);sight.position.set(.34,-.16,-.92);weapon.add(sight);
 camera.add(weapon);
+const rifleFlash=new THREE.Mesh(new THREE.SphereGeometry(.075,8,6),new THREE.MeshBasicMaterial({color:0xffc45b}));
+rifleFlash.position.set(.34,-.245,-1.45);rifleFlash.visible=false;weapon.add(rifleFlash);
 const pistol=new THREE.Group();
 const pistolBody=new THREE.Mesh(new THREE.BoxGeometry(.14,.16,.34),gunMat);pistolBody.position.set(.34,-.30,-.65);pistol.add(pistolBody);
 const pistolBarrel=new THREE.Mesh(new THREE.CylinderGeometry(.025,.03,.28,8),gunMat);pistolBarrel.rotation.x=Math.PI/2;pistolBarrel.position.set(.34,-.27,-.91);pistol.add(pistolBarrel);
 const pistolGrip=new THREE.Mesh(new THREE.BoxGeometry(.12,.23,.14),woodMat);pistolGrip.position.set(.34,-.44,-.54);pistolGrip.rotation.x=-.18;pistol.add(pistolGrip);
 camera.add(pistol);pistol.visible=false;
+const pistolFlash=new THREE.Mesh(new THREE.SphereGeometry(.06,8,6),new THREE.MeshBasicMaterial({color:0xffd078}));
+pistolFlash.position.set(.34,-.27,-1.06);pistolFlash.visible=false;pistol.add(pistolFlash);
+const muzzleLight=new THREE.PointLight(0xffa43a,0,5);camera.add(muzzleLight);muzzleLight.position.set(.34,-.24,-1.35);
+function gunshotSound(){
+ if(!soundOn||!audioCtx)return;
+ const ctx=audioCtx,t=ctx.currentTime;
+ const length=Math.floor(ctx.sampleRate*.22),buffer=ctx.createBuffer(1,length,ctx.sampleRate),data=buffer.getChannelData(0);
+ for(let i=0;i<length;i++){const decay=Math.exp(-i/(ctx.sampleRate*.035));data[i]=(Math.random()*2-1)*decay}
+ const noise=ctx.createBufferSource();noise.buffer=buffer;
+ const filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.setValueAtTime(1800,t);filter.frequency.exponentialRampToValueAtTime(280,t+.18);
+ const ng=ctx.createGain();ng.gain.setValueAtTime(.72,t);ng.gain.exponentialRampToValueAtTime(.001,t+.22);
+ noise.connect(filter);filter.connect(ng);ng.connect(ctx.destination);noise.start(t);
+ const osc=ctx.createOscillator(),og=ctx.createGain();osc.type='sine';osc.frequency.setValueAtTime(105,t);osc.frequency.exponentialRampToValueAtTime(38,t+.14);
+ og.gain.setValueAtTime(.5,t);og.gain.exponentialRampToValueAtTime(.001,t+.15);osc.connect(og);og.connect(ctx.destination);osc.start(t);osc.stop(t+.16);
+}
+
 let selectedWeapon='rifle';
 function equipWeapon(which){
  selectedWeapon=which;weapon.visible=which==='rifle';pistol.visible=which==='pistol';
@@ -217,8 +235,11 @@ const raycaster=new THREE.Raycaster();
 function shoot(){
  if(!locked||document.getElementById('weaponMenu').style.display==='flex')return;
  if(ammo<=0){message('Sem munição! Pressione R para recarregar.');return}
- ammo--;document.getElementById('ammo').textContent=ammo;soundEffect(95,.16,'sawtooth',.3);
- const activeGun=selectedWeapon==='rifle'?weapon:pistol;activeGun.position.z=.08;setTimeout(()=>activeGun.position.z=0,75);
+ ammo--;document.getElementById('ammo').textContent=ammo;gunshotSound();
+ const activeGun=selectedWeapon==='rifle'?weapon:pistol;
+ const flash=selectedWeapon==='rifle'?rifleFlash:pistolFlash;
+ activeGun.position.z=.12;flash.visible=true;muzzleLight.intensity=3.5;
+ setTimeout(()=>{activeGun.position.z=0;flash.visible=false;muzzleLight.intensity=0},95);
  raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
  const meshes=wildlife.flatMap(a=>a.parts);
  const hit=raycaster.intersectObjects(meshes,false)[0];
