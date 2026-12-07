@@ -75,16 +75,16 @@ import * as THREE from 'three';
 const mount=document.getElementById('game');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x9bb7bd);scene.fog=new THREE.FogExp2(0x9bb7bd,0.012);
 const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,500);camera.position.set(0,1.7,5);scene.add(camera);
-const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));mount.appendChild(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;mount.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xddeeff,0x35452b,1.15));
 const fillLight=new THREE.AmbientLight(0x9bb58a,.28);scene.add(fillLight);
-const sun=new THREE.DirectionalLight(0xffedc4,2.1);sun.position.set(-35,60,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;scene.add(sun);
+const sun=new THREE.DirectionalLight(0xffedc4,2.1);sun.position.set(-35,60,25);sun.castShadow=false;sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;scene.add(sun);
 // Textura procedural do solo: variações naturais de terra, musgo e folhas
-const groundCanvas=document.createElement('canvas');groundCanvas.width=512;groundCanvas.height=512;
+const groundCanvas=document.createElement('canvas');groundCanvas.width=256;groundCanvas.height=256;
 const gx=groundCanvas.getContext('2d');gx.fillStyle='#4b5938';gx.fillRect(0,0,512,512);
-for(let i=0;i<12500;i++){const x=randSafe()*512,y=randSafe()*512,r=1+randSafe()*9;gx.fillStyle=['rgba(26,43,24,.16)','rgba(125,112,70,.12)','rgba(159,151,105,.10)','rgba(18,35,20,.13)'][i%4];gx.beginPath();gx.arc(x,y,r,0,Math.PI*2);gx.fill()}
-const groundTexture=new THREE.CanvasTexture(groundCanvas);groundTexture.wrapS=groundTexture.wrapT=THREE.RepeatWrapping;groundTexture.repeat.set(34,34);groundTexture.colorSpace=THREE.SRGBColorSpace;groundTexture.anisotropy=8;
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({map:groundTexture,color:0xc5d0a8,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+for(let i=0;i<3500;i++){const x=randSafe()*512,y=randSafe()*512,r=1+randSafe()*9;gx.fillStyle=['rgba(26,43,24,.16)','rgba(125,112,70,.12)','rgba(159,151,105,.10)','rgba(18,35,20,.13)'][i%4];gx.beginPath();gx.arc(x,y,r,0,Math.PI*2);gx.fill()}
+const groundTexture=new THREE.CanvasTexture(groundCanvas);groundTexture.wrapS=groundTexture.wrapT=THREE.RepeatWrapping;groundTexture.repeat.set(34,34);groundTexture.colorSpace=THREE.SRGBColorSpace;groundTexture.anisotropy=4;
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({map:groundTexture,color:0xc5d0a8,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=false;scene.add(ground);
 function randSafe(){return Math.random()}
 const mats={trunk:new THREE.MeshStandardMaterial({color:0x493321,roughness:1}),bark:new THREE.MeshStandardMaterial({color:0x725039,roughness:1}),leaf:new THREE.MeshStandardMaterial({color:0x193d25,roughness:1}),leaf2:new THREE.MeshStandardMaterial({color:0x2d5832,roughness:1}),leaf3:new THREE.MeshStandardMaterial({color:0x426b3b,roughness:1}),rock:new THREE.MeshStandardMaterial({color:0x777c75,roughness:1}),grass:new THREE.MeshStandardMaterial({color:0x597a43,roughness:1})};
 const obstacles=[];const resources=[];
@@ -92,28 +92,28 @@ function tree(x,z,s=1){
  const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
  const height=5.2+rand()*2.5;
  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.16,.48,height,9),mats.trunk);
- trunk.position.y=height/2;trunk.castShadow=true;trunk.receiveShadow=true;g.add(trunk);
+ trunk.position.y=height/2;trunk.castShadow=false;trunk.receiveShadow=false;g.add(trunk);
  // Casca irregular e raízes aparentes
- for(let k=0;k<7;k++){
+ for(let k=0;k<5;k++){
   const a=k*Math.PI*2/7,lean=.18+rand()*.18;
   const root=new THREE.Mesh(new THREE.CylinderGeometry(.015,.13,1.15,5),mats.bark);
   root.position.set(Math.cos(a)*.34,.48,Math.sin(a)*.34);
   root.rotation.z=Math.cos(a)*lean;root.rotation.x=Math.sin(a)*lean;
-  root.castShadow=true;g.add(root);
+  root.castShadow=false;g.add(root);
  }
- for(let k=0;k<8;k++){
+ for(let k=0;k<4;k++){
   const a=k*2.4, bark=new THREE.Mesh(new THREE.CylinderGeometry(.018,.045,height*(.45+rand()*.4),4),mats.bark);
   bark.position.set(Math.cos(a)*.19,height*.48,Math.sin(a)*.19);
-  bark.rotation.z=(rand()-.5)*.12;bark.castShadow=true;g.add(bark);
+  bark.rotation.z=(rand()-.5)*.12;bark.castShadow=false;g.add(bark);
  }
  // Galhos que saem do tronco em direções e alturas diferentes
  function limb(from,to,r1,r2){
   const A=new THREE.Vector3(from[0],from[1],from[2]),B=new THREE.Vector3(to[0],to[1],to[2]);
   const d=new THREE.Vector3().subVectors(B,A),mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,d.length(),6),mats.trunk);
-  mesh.position.copy(A).add(B).multiplyScalar(.5);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());mesh.castShadow=true;g.add(mesh);
+  mesh.position.copy(A).add(B).multiplyScalar(.5);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());mesh.castShadow=false;g.add(mesh);
  }
  const tips=[];
- for(let b=0;b<9;b++){
+ for(let b=0;b<6;b++){
   const a=b*2.399+rand()*.45,level=height*(.48+rand()*.35),reach=1.25+rand()*1.25;
   const base=[Math.cos(a)*.12,level,Math.sin(a)*.12];
   const tip=[Math.cos(a)*reach,level+.35+rand()*1.25,Math.sin(a)*reach];
@@ -123,7 +123,7 @@ function tree(x,z,s=1){
  }
  // Copa assimétrica: folhas em pequenos grupos angulosos, sem esferas
  const leafGeos=[new THREE.IcosahedronGeometry(1,0),new THREE.DodecahedronGeometry(1,0)];
- for(let j=0;j<42;j++){
+ for(let j=0;j<22;j++){
   const a=j*2.399+rand()*.8,rad=.35+rand()*1.75;
   const y=height*.69+(rand()-.5)*2.7;
   const geo=leafGeos[j%2];
@@ -131,23 +131,23 @@ function tree(x,z,s=1){
   leaf.position.set(Math.cos(a)*rad,y,Math.sin(a)*rad);
   leaf.rotation.set(rand()*1.4,rand()*Math.PI*2,rand()*1.4);
   leaf.scale.set(.45+rand()*.8,.28+rand()*.65,.42+rand()*.75);
-  leaf.castShadow=true;leaf.receiveShadow=true;g.add(leaf);
+  leaf.castShadow=false;leaf.receiveShadow=false;g.add(leaf);
  }
  // Ramos menores e brotos nas extremidades para quebrar o contorno
  for(let i=0;i<tips.length;i++){
   const p=tips[i],a=Math.atan2(p[2],p[0]);
   const sprout=new THREE.Mesh(new THREE.IcosahedronGeometry(.48+rand()*.25,0),[mats.leaf,mats.leaf2,mats.leaf3][i%3]);
   sprout.position.set(p[0],p[1],p[2]);sprout.rotation.set(rand(),a,rand());
-  sprout.scale.set(.8,.55,.75);sprout.castShadow=true;g.add(sprout);
+  sprout.scale.set(.8,.55,.75);sprout.castShadow=false;g.add(sprout);
  }
  scene.add(g);obstacles.push({x,z,r:.9*s});resources.push({x,z,type:'wood',obj:g,taken:false});
 }
-function rock(x,z,s=1){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.75*s,1),mats.rock);m.position.set(x,.48*s,z);m.scale.set(1,.7,1.2);m.rotation.set(Math.random(),Math.random(),Math.random());m.castShadow=true;m.receiveShadow=true;scene.add(m);obstacles.push({x,z,r:.65*s});resources.push({x,z,type:'stone',obj:m,taken:false});}
+function rock(x,z,s=1){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.75*s,1),mats.rock);m.position.set(x,.48*s,z);m.scale.set(1,.7,1.2);m.rotation.set(Math.random(),Math.random(),Math.random());m.castShadow=false;m.receiveShadow=false;scene.add(m);obstacles.push({x,z,r:.65*s});resources.push({x,z,type:'stone',obj:m,taken:false});}
 let seed=8271;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
-for(let i=0;i<230;i++){let a=rand()*Math.PI*2,d=9+rand()*105,x=Math.cos(a)*d,z=Math.sin(a)*d;if(Math.hypot(x,z)<8)continue;tree(x,z,.7+rand()*.85)}
-for(let i=0;i<70;i++){let a=rand()*Math.PI*2,d=5+rand()*85;rock(Math.cos(a)*d,Math.sin(a)*d,.6+rand()*.7)}
+for(let i=0;i<105;i++){let a=rand()*Math.PI*2,d=9+rand()*105,x=Math.cos(a)*d,z=Math.sin(a)*d;if(Math.hypot(x,z)<8)continue;tree(x,z,.7+rand()*.85)}
+for(let i=0;i<38;i++){let a=rand()*Math.PI*2,d=5+rand()*85;rock(Math.cos(a)*d,Math.sin(a)*d,.6+rand()*.7)}
 // arbustos e pequenas plantas
-for(let i=0;i<160;i++){let x=(rand()-.5)*170,z=(rand()-.5)*170;if(Math.hypot(x,z)<4)continue;let b=new THREE.Mesh(new THREE.SphereGeometry(.45+rand()*.35,7,5),mats.grass);b.position.set(x,.25,z);b.scale.y=.55;b.castShadow=true;scene.add(b)}
+for(let i=0;i<65;i++){let x=(rand()-.5)*170,z=(rand()-.5)*170;if(Math.hypot(x,z)<4)continue;let b=new THREE.Mesh(new THREE.SphereGeometry(.45+rand()*.35,7,5),mats.grass);b.position.set(x,.25,z);b.scale.y=.55;b.castShadow=false;scene.add(b)}
 // céu e sol visual
 const skySun=new THREE.Mesh(new THREE.SphereGeometry(3,16,12),new THREE.MeshBasicMaterial({color:0xffe6a3}));skySun.position.copy(sun.position).normalize().multiplyScalar(120);scene.add(skySun);
 let yaw=0,pitch=0,locked=false,keys={};const velocity=new THREE.Vector3();let health=100,hunger=100,thirst=100,wood=0,stone=0,food=0,dayTime=8,ammo=12;
@@ -230,7 +230,7 @@ function makeDeer(x,z){
  for(const side of [-1,1]){const ant=new THREE.Mesh(new THREE.CylinderGeometry(.025,.045,.55,5),antlerMat);ant.position.set(side*.16,2.22,-.88);ant.rotation.z=side*.38;a.add(ant)}
  scene.add(a);wildlife.push({obj:a,x,z,angle:rand()*Math.PI*2,speed:.45+rand()*.35,hp:2,attackCooldown:rand()*.8,parts:[torso,head]});
 }
-for(let i=0;i<9;i++){const ang=rand()*Math.PI*2,dist=18+rand()*65;makeDeer(Math.cos(ang)*dist,Math.sin(ang)*dist)}
+for(let i=0;i<6;i++){const ang=rand()*Math.PI*2,dist=18+rand()*65;makeDeer(Math.cos(ang)*dist,Math.sin(ang)*dist)}
 const raycaster=new THREE.Raycaster();
 function shoot(){
  if(!locked||document.getElementById('weaponMenu').style.display==='flex')return;
