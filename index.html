@@ -87,7 +87,7 @@ const groundTexture=new THREE.CanvasTexture(groundCanvas);groundTexture.wrapS=gr
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({map:groundTexture,color:0xc5d0a8,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=false;scene.add(ground);
 function randSafe(){return Math.random()}
 const mats={trunk:new THREE.MeshStandardMaterial({color:0x493321,roughness:1}),bark:new THREE.MeshStandardMaterial({color:0x725039,roughness:1}),leaf:new THREE.MeshStandardMaterial({color:0x193d25,roughness:1}),leaf2:new THREE.MeshStandardMaterial({color:0x2d5832,roughness:1}),leaf3:new THREE.MeshStandardMaterial({color:0x426b3b,roughness:1}),rock:new THREE.MeshStandardMaterial({color:0x777c75,roughness:1}),grass:new THREE.MeshStandardMaterial({color:0x597a43,roughness:1})};
-const obstacles=[];const resources=[];
+const obstacles=[];const resources=[];const treeBodies=[];
 function tree(x,z,s=1){
  const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
  const height=5.2+rand()*2.5;
@@ -140,7 +140,7 @@ function tree(x,z,s=1){
   sprout.position.set(p[0],p[1],p[2]);sprout.rotation.set(rand(),a,rand());
   sprout.scale.set(.8,.55,.75);sprout.castShadow=false;g.add(sprout);
  }
- scene.add(g);obstacles.push({x,z,r:.9*s});resources.push({x,z,type:'wood',obj:g,taken:false});
+ scene.add(g);const obstacle={x,z,r:.9*s,tree:g};obstacles.push(obstacle);treeBodies.push({obj:g,x,z,s,phase:rand()*Math.PI*2,fall:0,fallX:0,fallZ:0,falling:false,fallen:false,obstacle});resources.push({x,z,type:'wood',obj:g,taken:false});
 }
 function rock(x,z,s=1){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.75*s,1),mats.rock);m.position.set(x,.48*s,z);m.scale.set(1,.7,1.2);m.rotation.set(Math.random(),Math.random(),Math.random());m.castShadow=false;m.receiveShadow=false;scene.add(m);obstacles.push({x,z,r:.65*s});resources.push({x,z,type:'stone',obj:m,taken:false});}
 let seed=8271;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
@@ -318,18 +318,57 @@ const wildlife=[];
 const animalMat=new THREE.MeshStandardMaterial({color:0x795638,roughness:1});
 const darkMat=new THREE.MeshStandardMaterial({color:0x33271e,roughness:1});
 function makeDeer(x,z){
- const a=new THREE.Group();a.position.set(x,0,z);
+ const a=new THREE.Group();a.position.set(x,0,z);const legs=[];
  const torso=new THREE.Mesh(new THREE.SphereGeometry(1,12,9),animalMat);torso.scale.set(.72,.48,1.05);torso.position.y=1.05;a.add(torso);
  const neck=new THREE.Mesh(new THREE.CylinderGeometry(.19,.29,.8,8),animalMat);neck.position.set(0,1.48,-.68);neck.rotation.x=-.42;a.add(neck);
  const head=new THREE.Mesh(new THREE.SphereGeometry(.27,10,8),animalMat);head.position.set(0,1.88,-.95);head.scale.set(.8,.8,1);a.add(head);
  const muzzle=new THREE.Mesh(new THREE.ConeGeometry(.13,.35,8),darkMat);muzzle.rotation.x=-Math.PI/2;muzzle.position.set(0,1.77,-1.2);a.add(muzzle);
  for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.ConeGeometry(.07,.3,6),animalMat);ear.position.set(side*.22,2.12,-.9);ear.rotation.z=side*.5;a.add(ear);
-  for(const zz of [-.55,.55]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.055,.075,.72,6),darkMat);leg.position.set(side*.42,.42,zz);a.add(leg)}}
+  for(const zz of [-.55,.55]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.055,.075,.72,6),darkMat);leg.position.set(side*.42,.42,zz);a.add(leg);legs.push(leg)}}
  const antlerMat=new THREE.MeshStandardMaterial({color:0x8c795c});
  for(const side of [-1,1]){const ant=new THREE.Mesh(new THREE.CylinderGeometry(.025,.045,.55,5),antlerMat);ant.position.set(side*.16,2.22,-.88);ant.rotation.z=side*.38;a.add(ant)}
- scene.add(a);wildlife.push({obj:a,x,z,angle:rand()*Math.PI*2,speed:.45+rand()*.35,hp:2,attackCooldown:rand()*.8,parts:[torso,head]});
+ scene.add(a);wildlife.push({obj:a,x,z,angle:rand()*Math.PI*2,speed:.45+rand()*.35,hp:2,attackCooldown:rand()*.8,parts:[torso,head],legs,phase:rand()*Math.PI*2,vx:0,vz:0});
 }
 for(let i=0;i<6;i++){const ang=rand()*Math.PI*2,dist=18+rand()*65;makeDeer(Math.cos(ang)*dist,Math.sin(ang)*dist)}
+
+// Territórios de gangues: os círculos vermelhos marcam áreas hostis.
+const gangTerritories=[];
+const gangs=[];
+const gangBodyMat=new THREE.MeshStandardMaterial({color:0x292b30,roughness:.9});
+const gangAccentMat=new THREE.MeshStandardMaterial({color:0x8d2028,roughness:.85});
+const gangSkinMat=new THREE.MeshStandardMaterial({color:0x9a6b4b,roughness:1});
+const gangGunMat=new THREE.MeshStandardMaterial({color:0x17191b,metalness:.55,roughness:.5});
+function makeGangMember(x,z,territory){
+ const obj=new THREE.Group();obj.position.set(x,0,z);
+ const torso=new THREE.Mesh(new THREE.BoxGeometry(.58,.82,.34),gangBodyMat);torso.position.y=1.12;obj.add(torso);
+ const vest=new THREE.Mesh(new THREE.BoxGeometry(.61,.38,.37),gangAccentMat);vest.position.set(0,1.25,-.015);obj.add(vest);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.22,9,8),gangSkinMat);head.position.y=1.72;obj.add(head);
+ const hood=new THREE.Mesh(new THREE.SphereGeometry(.235,9,7),gangBodyMat);hood.scale.set(1,.48,1);hood.position.set(0,1.83,0);obj.add(hood);
+ const limbs=[];
+ for(const side of [-1,1]){
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(.17,.62,.18),gangBodyMat);arm.position.set(side*.39,1.18,-.13);arm.rotation.x=-.35;obj.add(arm);limbs.push(arm);
+  const leg=new THREE.Mesh(new THREE.BoxGeometry(.2,.68,.22),gangBodyMat);leg.position.set(side*.16,.43,0);obj.add(leg);limbs.push(leg);
+ }
+ const gun=new THREE.Mesh(new THREE.BoxGeometry(.10,.10,.62),gangGunMat);gun.position.set(.28,1.05,-.48);obj.add(gun);
+ scene.add(obj);
+ const member={obj,x,z,homeX:x,homeZ:z,territory,hp:3,attackCooldown:1+rand()*1.5,angle:rand()*6.28,phase:rand()*6.28,parts:[torso,head,vest],limbs};
+ gangs.push(member);return member;
+}
+function makeGangTerritory(x,z,name){
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(19,.18,5,56),new THREE.MeshBasicMaterial({color:0xb51f2a,transparent:true,opacity:.48}));
+ ring.rotation.x=Math.PI/2;ring.position.set(x,.09,z);scene.add(ring);
+ const inner=new THREE.Mesh(new THREE.CircleGeometry(18.7,40),new THREE.MeshBasicMaterial({color:0x8f1018,transparent:true,opacity:.055,side:THREE.DoubleSide}));
+ inner.rotation.x=-Math.PI/2;inner.position.set(x,.055,z);scene.add(inner);
+ const territory={x,z,radius:19,name,ring,inner,alerted:false};gangTerritories.push(territory);
+ for(let i=0;i<4;i++){
+  const a=i*Math.PI/2+rand()*.45,d=5+rand()*9;
+  makeGangMember(x+Math.cos(a)*d,z+Math.sin(a)*d,territory);
+ }
+}
+makeGangTerritory(38,-42,'Gangue do Norte');
+makeGangTerritory(-48,48,'Gangue da Mata');
+let activeGangTerritory=null;
+
 const raycaster=new THREE.Raycaster();
 function shoot(){
  if(!locked||isDriving||document.getElementById('weaponMenu').style.display==='flex')return;
@@ -341,9 +380,10 @@ function shoot(){
  camera.rotation.x=Math.max(-1.45,Math.min(1.45,camera.rotation.x-.012));
  setTimeout(()=>{activeGun.position.z=0;flash.visible=false;muzzleLight.intensity=0},115);
  raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
- const meshes=wildlife.flatMap(a=>a.parts);
+ const targets=[...wildlife.map(a=>({kind:'animal',entity:a})),...gangs.map(g=>({kind:'gang',entity:g}))];
+ const meshes=targets.flatMap(t=>t.entity.parts);
  const hit=raycaster.intersectObjects(meshes,false)[0];
- if(hit){const animal=wildlife.find(a=>a.parts.includes(hit.object));if(animal){animal.hp--;message(animal.hp<=0?'Animal abatido.':'Você atingiu o animal!');if(animal.hp<=0){scene.remove(animal.obj);wildlife.splice(wildlife.indexOf(animal),1);food+=2;document.getElementById('food').textContent=food}}}
+ if(hit){const target=targets.find(t=>t.entity.parts.includes(hit.object));if(target){const entity=target.entity;entity.hp--;if(entity.hp<=0){scene.remove(entity.obj);if(target.kind==='animal'){wildlife.splice(wildlife.indexOf(entity),1);food+=2;document.getElementById('food').textContent=food;message('Animal abatido. +2 alimento')}else{gangs.splice(gangs.indexOf(entity),1);message('Integrante da gangue neutralizado!')}}else message(target.kind==='gang'?'Você atingiu um integrante da gangue!':'Você atingiu o animal!')}}
 }
 document.addEventListener('mousedown',e=>{if(e.button===0&&locked)shoot();if(e.button===2&&locked&&!isDriving){aiming=true;camera.fov=48;camera.updateProjectionMatrix();weapon.position.set(-.12,.035,.10);pistol.position.set(-.12,.035,.10)}});
 document.addEventListener('mouseup',e=>{if(e.button===2){aiming=false;camera.fov=75;camera.updateProjectionMatrix();weapon.position.set(0,0,0);pistol.position.set(0,0,0)}});
@@ -421,29 +461,73 @@ function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/
     else camera.position.y+=(targetHeight-camera.position.y)*Math.min(1,dt*12);
    }
   }
+  // Árvores balançam com o vento e tombam quando atingidas pelo carro em velocidade.
+  for(const t of treeBodies){
+   if(!t.fallen&&!t.falling){
+    t.obj.rotation.x=Math.sin(now*.00055+t.phase)*.012;
+    t.obj.rotation.z=Math.cos(now*.00043+t.phase)*.009;
+    if(isDriving&&Math.abs(carSpeed)>4&&Math.hypot(car.position.x-t.x,car.position.z-t.z)<1.45+t.s*.65){
+     t.falling=true;t.fallX=Math.sign(t.z-car.position.z||1)*1.12;t.fallZ=-Math.sign(t.x-car.position.x||1)*1.12;
+     carSpeed*=.48;message('Você bateu em uma árvore! Ela está tombando.');
+    }
+   }
+   if(t.falling){
+    t.fall=Math.min(1.25,t.fall+dt*.72);
+    const ease=t.fall*t.fall*(3-2*Math.min(1,t.fall));
+    t.obj.rotation.x=t.fallX*ease;t.obj.rotation.z=t.fallZ*ease;
+    if(t.fall>=1.25&&!t.fallen){t.fallen=true;t.falling=false;const oi=obstacles.indexOf(t.obstacle);if(oi>=0)obstacles.splice(oi,1)}
+   }
+  }
+  // Fauna com inércia, colisão simples e animação das pernas.
   for(const animal of wildlife){
    const dx=camera.position.x-animal.x,dz=camera.position.z-animal.z,dist=Math.hypot(dx,dz);
    animal.attackCooldown=Math.max(0,animal.attackCooldown-dt);
+   let desiredX=0,desiredZ=0;
    if(dist<22){
-    // Animais percebem o jogador e correm na direção dele.
-    if(dist>1.65){
-     const chaseSpeed=dist>7?2.9:2.15;
-     animal.x+=(dx/(dist||1))*chaseSpeed*dt;
-     animal.z+=(dz/(dist||1))*chaseSpeed*dt;
-    }else if(animal.attackCooldown<=0){
+    if(dist>1.65){const chaseSpeed=dist>7?2.9:2.15;desiredX=dx/(dist||1)*chaseSpeed;desiredZ=dz/(dist||1)*chaseSpeed}
+    else if(animal.attackCooldown<=0){
      health=Math.max(0,health-10);animal.attackCooldown=1.15;
      updateHud();message(health>0?'UM ANIMAL ESTÁ TE ATACANDO! -10 DE VIDA':'Você foi derrubado pelos animais! Atualize a página para recomeçar.');
      soundEffect(48,.32,'sawtooth',.42);
-     camera.position.y=1.58;
-     setTimeout(()=>{if(camera.position.y<1.7)camera.position.y=1.7},130);
     }
     animal.obj.rotation.y=Math.atan2(-dx,-dz);
    }else{
     animal.angle+=(Math.random()-.5)*dt*.8;
-    animal.x+=Math.sin(animal.angle)*animal.speed*dt;
-    animal.z+=Math.cos(animal.angle)*animal.speed*dt;
+    desiredX=Math.sin(animal.angle)*animal.speed;desiredZ=Math.cos(animal.angle)*animal.speed;
    }
-   animal.obj.position.set(animal.x,Math.abs(Math.sin(now*.004+animal.x))*.035,animal.z);
+   animal.vx+=(desiredX-animal.vx)*Math.min(1,dt*4.5);animal.vz+=(desiredZ-animal.vz)*Math.min(1,dt*4.5);
+   const nx=animal.x+animal.vx*dt,nz=animal.z+animal.vz*dt;
+   if(!obstacles.some(o=>Math.hypot(nx-o.x,nz-o.z)<o.r+.55)){animal.x=nx;animal.z=nz}else{animal.angle+=2.4;animal.vx*=.25;animal.vz*=.25}
+   const moving=Math.hypot(animal.vx,animal.vz)>.25;
+   animal.legs.forEach((leg,i)=>{leg.rotation.x=moving?Math.sin(now*.012+animal.phase+i*Math.PI)*.48:0});
+   animal.obj.position.set(animal.x,Math.abs(Math.sin(now*.006+animal.phase))*.045,animal.z);
+  }
+  // Ao entrar em território marcado, os membros da gangue perseguem e atacam.
+  const territory=gangTerritories.find(t=>Math.hypot(camera.position.x-t.x,camera.position.z-t.z)<t.radius);
+  if(territory!==activeGangTerritory){
+   activeGangTerritory=territory;
+   if(territory){message('ATENÇÃO: território da '+territory.name+'! Eles vão atacar você.');soundEffect(75,.28,'sawtooth',.3)}
+   else if(activeGangTerritory===null){} 
+  }
+  for(const gang of gangs){
+   const dx=camera.position.x-gang.x,dz=camera.position.z-gang.z,dist=Math.hypot(dx,dz);
+   gang.attackCooldown=Math.max(0,gang.attackCooldown-dt);
+   const inTerritory=territory===gang.territory;
+   const alert=inTerritory||dist<13;
+   let gx=0,gz=0;
+   if(alert&&dist>2.4){gx=dx/(dist||1)*2.25;gz=dz/(dist||1)*2.25;gang.obj.rotation.y=Math.atan2(-dx,-dz)}
+   gang.vx=(gang.vx||0)+(gx-(gang.vx||0))*Math.min(1,dt*3.5);
+   gang.vz=(gang.vz||0)+(gz-(gang.vz||0))*Math.min(1,dt*3.5);
+   const nx=gang.x+gang.vx*dt,nz=gang.z+gang.vz*dt;
+   if(!obstacles.some(o=>Math.hypot(nx-o.x,nz-o.z)<o.r+.55)){gang.x=nx;gang.z=nz}else{gang.vx=0;gang.vz=0}
+   if(alert&&dist<13&&gang.attackCooldown<=0){
+    gang.attackCooldown=1.35;health=Math.max(0,health-8);updateHud();
+    message(health>0?'A GANGUE ESTÁ ATIRANDO! -8 DE VIDA':'Você foi derrubado pela gangue! Atualize a página para recomeçar.');
+    soundEffect(95,.16,'square',.18);
+   }
+   const moving=Math.hypot(gang.vx,gang.vz)>.2;
+   gang.limbs.forEach((limb,i)=>{limb.rotation.x=moving?Math.sin(now*.011+gang.phase+i*Math.PI)*.35:0});
+   gang.obj.position.set(gang.x,Math.abs(Math.sin(now*.009+gang.phase))*.025,gang.z);
   }
 
   dayTime=(dayTime+dt*.035)%24;survivalTick+=dt;if(survivalTick>12){survivalTick=0;hunger=Math.max(0,hunger-1.2);thirst=Math.max(0,thirst-1.8);if(hunger===0||thirst===0)health=Math.max(0,health-2);updateHud();if(health===0)message('Você não sobreviveu. Atualize a página para recomeçar.')}
