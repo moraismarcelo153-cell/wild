@@ -144,8 +144,34 @@ function tree(x,z,s=1){
 }
 function rock(x,z,s=1){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.75*s,1),mats.rock);m.position.set(x,.48*s,z);m.scale.set(1,.7,1.2);m.rotation.set(Math.random(),Math.random(),Math.random());m.castShadow=false;m.receiveShadow=false;scene.add(m);obstacles.push({x,z,r:.65*s});resources.push({x,z,type:'stone',obj:m,taken:false});}
 let seed=8271;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
-for(let i=0;i<105;i++){let a=rand()*Math.PI*2,d=9+rand()*105,x=Math.cos(a)*d,z=Math.sin(a)*d;if(Math.hypot(x,z)<8)continue;tree(x,z,.7+rand()*.85)}
-for(let i=0;i<38;i++){let a=rand()*Math.PI*2,d=5+rand()*85;rock(Math.cos(a)*d,Math.sin(a)*d,.6+rand()*.7)}
+// Estrada sinuosa atravessando a floresta, com acostamento, asfalto e faixa central.
+function roadX(z){return Math.sin(z*.021)*17+Math.sin(z*.047)*4}
+const roadSamples=[];for(let z=-155;z<=155;z+=2)roadSamples.push({x:roadX(z),z});
+function roadStrip(width,y,material){
+ const positions=[],indices=[];
+ for(let i=0;i<roadSamples.length;i++){
+  const p=roadSamples[i],prev=roadSamples[Math.max(0,i-1)],next=roadSamples[Math.min(roadSamples.length-1,i+1)];
+  const dx=next.x-prev.x,dz=next.z-prev.z,len=Math.hypot(dx,dz)||1,nx=dz/len,nz=-dx/len;
+  positions.push(p.x-nx*width/2,y,p.z-nz*width/2,p.x+nx*width/2,y,p.z+nz*width/2);
+  if(i<roadSamples.length-1){const a=i*2,b=a+1,d=a+3,e=a+2;indices.push(a,e,b,b,e,d)}
+ }
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.setIndex(indices);geo.computeVertexNormals();
+ const mesh=new THREE.Mesh(geo,material);mesh.frustumCulled=false;scene.add(mesh);
+}
+const shoulderMat=new THREE.MeshStandardMaterial({color:0x786b4d,roughness:1});
+const asphaltMat=new THREE.MeshStandardMaterial({color:0x292d2c,roughness:.96});
+const edgeMat=new THREE.MeshBasicMaterial({color:0xd8d0ad});
+const dashMat=new THREE.MeshBasicMaterial({color:0xe5d8a9});
+roadStrip(9.2,.018,shoulderMat);roadStrip(7.1,.03,asphaltMat);
+roadStrip(.13,.045,edgeMat);
+for(let i=0;i<roadSamples.length-1;i+=8){
+ const p=roadSamples[i],q=roadSamples[Math.min(i+3,roadSamples.length-1)];
+ const dash=new THREE.Mesh(new THREE.BoxGeometry(.13,.025,4.2),dashMat);
+ dash.position.set((p.x+q.x)/2,.055,(p.z+q.z)/2);dash.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);scene.add(dash);
+}
+function nearRoad(x,z){return Math.abs(x-roadX(z))<6.2}
+for(let i=0;i<105;i++){let a=rand()*Math.PI*2,d=9+rand()*105,x=Math.cos(a)*d,z=Math.sin(a)*d;if(Math.hypot(x,z)<8||nearRoad(x,z))continue;tree(x,z,.7+rand()*.85)}
+for(let i=0;i<38;i++){let a=rand()*Math.PI*2,d=5+rand()*85,x=Math.cos(a)*d,z=Math.sin(a)*d;if(!nearRoad(x,z))rock(x,z,.6+rand()*.7)}
 // arbustos e pequenas plantas
 for(let i=0;i<65;i++){let x=(rand()-.5)*170,z=(rand()-.5)*170;if(Math.hypot(x,z)<4)continue;let b=new THREE.Mesh(new THREE.SphereGeometry(.45+rand()*.35,7,5),mats.grass);b.position.set(x,.25,z);b.scale.y=.55;b.castShadow=false;scene.add(b)}
 // céu e sol visual
@@ -212,16 +238,24 @@ const muzzleLight=new THREE.PointLight(0xffa43a,0,5);camera.add(muzzleLight);muz
 function gunshotSound(){
  if(!soundOn||!audioCtx)return;
  const ctx=audioCtx,t=ctx.currentTime;
- // Estalo agudo do disparo, corpo grave e pequena cauda de eco.
- const length=Math.floor(ctx.sampleRate*.32),buffer=ctx.createBuffer(1,length,ctx.sampleRate),data=buffer.getChannelData(0);
- for(let i=0;i<length;i++){const decay=Math.exp(-i/(ctx.sampleRate*.055));data[i]=(Math.random()*2-1)*decay}
- const noise=ctx.createBufferSource();noise.buffer=buffer;
- const high=ctx.createBiquadFilter();high.type='highpass';high.frequency.setValueAtTime(650,t);
- const crack=ctx.createGain();crack.gain.setValueAtTime(.95,t);crack.gain.exponentialRampToValueAtTime(.001,t+.11);
- noise.connect(high);high.connect(crack);crack.connect(ctx.destination);noise.start(t);
- const boom=ctx.createOscillator(),bg=ctx.createGain(),low=ctx.createBiquadFilter();boom.type='sawtooth';boom.frequency.setValueAtTime(115,t);boom.frequency.exponentialRampToValueAtTime(42,t+.19);low.type='lowpass';low.frequency.value=220;
- bg.gain.setValueAtTime(.55,t);bg.gain.exponentialRampToValueAtTime(.001,t+.24);boom.connect(low);low.connect(bg);bg.connect(ctx.destination);boom.start(t);boom.stop(t+.25);
- const tail=ctx.createOscillator(),tg=ctx.createGain();tail.type='triangle';tail.frequency.setValueAtTime(760,t+.018);tail.frequency.exponentialRampToValueAtTime(180,t+.28);tg.gain.setValueAtTime(.12,t+.018);tg.gain.exponentialRampToValueAtTime(.001,t+.3);tail.connect(tg);tg.connect(ctx.destination);tail.start(t+.018);tail.stop(t+.31);
+ // Estampido de jogo inspirado no som seco e grave de um fuzil 7.62.
+ const length=Math.floor(ctx.sampleRate*.48),buffer=ctx.createBuffer(1,length,ctx.sampleRate),data=buffer.getChannelData(0);
+ for(let i=0;i<length;i++){const sec=i/ctx.sampleRate;data[i]=(Math.random()*2-1)*Math.exp(-sec/.075)*(1-.18*Math.sin(sec*95))}
+ const blast=ctx.createBufferSource();blast.buffer=buffer;
+ const band=ctx.createBiquadFilter();band.type='bandpass';band.frequency.setValueAtTime(1250,t);band.Q.value=.72;
+ const blastGain=ctx.createGain();blastGain.gain.setValueAtTime(.95,t);blastGain.gain.exponentialRampToValueAtTime(.001,t+.19);
+ blast.connect(band);band.connect(blastGain);blastGain.connect(ctx.destination);blast.start(t);
+ const sub=ctx.createOscillator(),subGain=ctx.createGain(),subFilter=ctx.createBiquadFilter();
+ sub.type='sawtooth';sub.frequency.setValueAtTime(92,t);sub.frequency.exponentialRampToValueAtTime(38,t+.22);
+ subFilter.type='lowpass';subFilter.frequency.value=170;
+ subGain.gain.setValueAtTime(.72,t);subGain.gain.exponentialRampToValueAtTime(.001,t+.27);
+ sub.connect(subFilter);subFilter.connect(subGain);subGain.connect(ctx.destination);sub.start(t);sub.stop(t+.28);
+ const crack=ctx.createOscillator(),cg=ctx.createGain();crack.type='triangle';crack.frequency.setValueAtTime(1850,t);crack.frequency.exponentialRampToValueAtTime(320,t+.075);
+ cg.gain.setValueAtTime(.22,t);cg.gain.exponentialRampToValueAtTime(.001,t+.085);crack.connect(cg);cg.connect(ctx.destination);crack.start(t);crack.stop(t+.09);
+ const echo=ctx.createBufferSource();echo.buffer=buffer;
+ const echoFilter=ctx.createBiquadFilter();echoFilter.type='lowpass';echoFilter.frequency.value=780;
+ const echoGain=ctx.createGain();echoGain.gain.setValueAtTime(.0001,t+.12);echoGain.gain.exponentialRampToValueAtTime(.19,t+.14);echoGain.gain.exponentialRampToValueAtTime(.001,t+.62);
+ echo.connect(echoFilter);echoFilter.connect(echoGain);echoGain.connect(ctx.destination);echo.start(t+.13);
 }
 
 let selectedWeapon='rifle';
